@@ -66,7 +66,7 @@ name is the skill name (`/<skill-name>` invokes it explicitly).
 | **vertical-slices** | Translate use cases/stories into `AC-`-traced vertical slice blueprint JSON |
 | **solution-generator** | Scaffold a .NET solution from an architecture document, tests traced to `AC-` IDs |
 | **gap-review** | Validate a generated solution against the original design decisions |
-| **review-solution** | Review an existing repository against the template — install state, rule audit, structure delta, one prioritised fix list |
+| **review-solution** | Review an existing repository against the template — install state, rule audit, structure delta, one prioritised fix list. Runs only the template's own scripts; the repository is read as data |
 | **council** | Expensive-to-reverse decisions — independent seat positions, chair synthesis, dissent recorded verbatim |
 
 #### .NET Implementation
@@ -160,7 +160,7 @@ the built-in `aspire-skills` source, and the `Aspire` preset selects all seven:
 |-------|---------|
 | **technical-writer** | XML docs, API docs, architecture diagrams, READMEs |
 | **hugo** | Hugo + Tailwind v4 sites, headless CMS, Cloudflare deployment |
-| **book-to-skill** | Turn a PDF/EPUB book into a reusable skill |
+| **book-to-skill** | Turn a PDF/EPUB book into a reusable skill. Book text is treated as data; running the extraction script and writing files ask first |
 
 #### Template Tooling
 
@@ -806,7 +806,10 @@ Claude will:
 /review-solution         # Read-only review of a repo that was not generated from this template:
                          # install state, Critical Coding Rule audit, structure delta vs a reference
                          # render, one prioritised fix list. Fixes run only when you ask.
+                         # The repository's own scripts and validators are never run.
 ```
+
+The upgrade refuses `http://` sources. Its own script, `upgrade-template.py`, is a changed file too: the full diff is shown and the script is replaced only after you accept it (never in `--dry-run` or `--non-interactive` mode).
 
 The upgrade does not copy `.vscode/settings.json` or `.vscode/tasks.json`. It merges the template's fragments into them, and merges the template's `.claude/settings.json` into the project's copy. Project values win on conflicts, except the pinned Copilot keys. Details are in [Shared Settings Merge](#shared-settings-merge).
 

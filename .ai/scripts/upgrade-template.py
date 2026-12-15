@@ -16,6 +16,10 @@ Usage:
 
 When --source is a URL (https:// or git@), the repo is shallow-cloned to a
 temporary directory and cleaned up automatically after the upgrade completes.
+http:// sources are refused.
+
+This script is itself a changed file: its diff is shown in full and it is written only after
+confirmation. It is skipped in non-interactive mode and never written in dry-run mode.
 """
 
 import argparse
@@ -138,7 +142,8 @@ def _extract_list_from_file(filepath: Path, varname: str) -> list[str]:
         elif text[i] == "]":
             depth -= 1
     try:
-        return ast.literal_eval(text[m.start():i+1])
+        # Parse only the bracketed list: "VAR = [...]" is an assignment, not an expression.
+        return ast.literal_eval(text[m.end() - 1:i+1])
     except (ValueError, SyntaxError):
         return []
 
@@ -150,25 +155,42 @@ def reload_ownership(script_path: Path) -> tuple[list[str], list[str]]:
     return new_template, new_project
 
 
-def self_update(source: Path, target: Path, dry_run: bool) -> bool:
-    """If upgrade-template.py changed, apply it first and return True."""
+def self_update(source: Path, target: Path, dry_run: bool, non_interactive: bool) -> str:
+    """Offer the template's copy of upgrade-template.py, confirmed like any changed file.
+
+    The full diff is shown. Returns 'unchanged', 'dry-run', 'skipped', 'quit' or 'written'.
+    Nothing is written on 'dry-run' or 'skipped'; the caller reloads the ownership tables
+    only on 'written'.
+    """
     rel = Path(".ai/scripts/upgrade-template.py")
     src_file = source / rel
     tgt_file = target / rel
 
     if not src_file.exists() or not tgt_file.exists():
-        return False
+        return "unchanged"
 
     src_text = read_text(src_file)
     tgt_text = read_text(tgt_file)
     if src_text == tgt_text:
-        return False
+        return "unchanged"
 
-    print(f"\n  {c(YELLOW, 'SELF-UPDATE')} {rel} (applied first)")
-    show_diff(src_text, tgt_text, rel)
-    if not dry_run:
+    print(f"\n  {c(YELLOW, 'SELF-UPDATE')} {rel} (this script; shown in full)")
+    show_diff(src_text, tgt_text, rel, limit=None)
+    if dry_run:
+        print(f"  {c(YELLOW, '→ dry run, not written')}")
+        return "dry-run"
+    if non_interactive:
+        print(f"  {c(CYAN, '→ skipped (non-interactive)')}")
+        return "skipped"
+    action = prompt_action(rel, non_interactive=False)
+    if action == "quit":
+        return "quit"
+    if action == "accept":
+        print(f"  {c(GREEN, '→ accepted')}")
         tgt_file.write_text(src_text, encoding="utf-8")
-    return True
+        return "written"
+    print(f"  {c(CYAN, '→ skipped')}")
+    return "skipped"
 
 
 def is_project_owned(rel: Path) -> bool:
@@ -186,7 +208,7 @@ def read_text(path: Path) -> str:
         return ""
 
 
-def show_diff(src_text: str, tgt_text: str, rel: Path) -> None:
+def show_diff(src_text: str, tgt_text: str, rel: Path, limit: Optional[int] = 60) -> None:
     diff = list(difflib.unified_diff(
         tgt_text.splitlines(keepends=True),
         src_text.splitlines(keepends=True),
@@ -196,10 +218,10 @@ def show_diff(src_text: str, tgt_text: str, rel: Path) -> None:
     ))
     if not diff:
         return
-    # Print first 60 lines of diff to keep it readable
+    # Print the first `limit` lines to keep it readable (all of them when limit is None)
     for i, line in enumerate(diff):
-        if i >= 60:
-            remaining = len(diff) - 60
+        if limit is not None and i >= limit:
+            remaining = len(diff) - limit
             print(f"  ... {remaining} more lines ...")
             break
         if line.startswith("+"):
@@ -625,7 +647,10 @@ def main() -> None:
 
     tmpdir = None
     raw_source = args.source
-    if raw_source.startswith(("https://", "git@", "http://")):
+    if raw_source.startswith("http://"):
+        print(c(RED, "ERROR: http:// sources are refused. Use https:// or git@."))
+        sys.exit(1)
+    if raw_source.startswith(("https://", "git@")):
         tmpdir = tempfile.mkdtemp(prefix="upgrade-template-")
         print(f"\n{c(BOLD, 'Cloning template ...')}")
         print(f"  {raw_source}")
@@ -664,9 +689,13 @@ def _run_upgrade(args, source: Path, target: Path, raw_source: str, tmpdir) -> N
     print()
 
     # ── Self-update: apply upgrade-template.py first if changed ──────────────
-    updated = self_update(source, target, args.dry_run)
+    self_result = self_update(source, target, args.dry_run, args.non_interactive)
+    if self_result == "quit":
+        print(c(YELLOW, "\nAborted by user."))
+        return
+    updated = self_result == "written"
     if updated:
-        # Reload ownership tables from the freshly-written script
+        # Reload ownership tables only from a script that was actually written
         script_path = target / ".ai/scripts/upgrade-template.py"
         new_template, new_project = reload_ownership(script_path)
         if new_template:

@@ -15,6 +15,9 @@ Validates the upgrade-template.py script and its supporting infrastructure:
 11. Three-tier completeness of skills
 12. .vscode/settings.json and tasks.json are merged from fragments, not template-owned
 13. A project that installs extra agents keeps an identical orchestrator.md on upgrade
+14. Self-update of upgrade-template.py: full diff, confirmed, nothing written on dry-run or non-interactive
+15. Ownership tables are reloaded only after the self-update is actually written
+16. http:// sources are refused
 """
 
 import importlib.util
@@ -577,6 +580,156 @@ def test_project_agents_survive_upgrade() -> bool:
         return True
 
 
+def _self_update_source_text() -> str:
+    """The real script with a marker ownership entry and 80 leading comment lines (a diff over 60 lines)."""
+    text = UPGRADE_SCRIPT.read_text(encoding="utf-8")
+    text = text.replace('TEMPLATE_OWNED = [\n', 'TEMPLATE_OWNED = [\n    ".ai/zz-selfupdate-marker",\n', 1)
+    return "".join(f"# zz-line-{i}\n" for i in range(80)) + text
+
+
+def test_self_update_confirmed() -> bool:
+    """Self-update: full diff shown; nothing written on dry-run or non-interactive; written only on accept."""
+    print("\nTEST 14: self-update of upgrade-template.py is shown in full and confirmed")
+    print("-" * 40)
+    import contextlib
+
+    with tempfile.TemporaryDirectory() as tmp:
+        source = Path(tmp) / "source"
+        target = Path(tmp) / "target"
+        rel = Path(".ai/scripts/upgrade-template.py")
+        (source / rel).parent.mkdir(parents=True)
+        (target / rel).parent.mkdir(parents=True)
+        new_text = _self_update_source_text()
+        original = UPGRADE_SCRIPT.read_text(encoding="utf-8")
+        (source / rel).write_text(new_text, encoding="utf-8")
+        (target / rel).write_text(original, encoding="utf-8")
+
+        def run(dry_run, non_interactive, answer=None):
+            mod = load_upgrade_module()
+            if answer is None:
+                def no_prompt(prompt=""):
+                    raise AssertionError("prompted when it must not")
+                mod.input = no_prompt
+            else:
+                mod.input = lambda prompt="": answer
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                outcome = mod.self_update(source, target, dry_run, non_interactive)
+            return outcome, buf.getvalue()
+
+        def target_text() -> str:
+            return (target / rel).read_text(encoding="utf-8")
+
+        ok = True
+        outcome, out = run(dry_run=True, non_interactive=False)
+        if outcome != "dry-run" or "zz-line-79" not in out or target_text() != original:
+            print(f"  FAIL: dry-run outcome={outcome!r}, full diff shown={'zz-line-79' in out}, target changed={target_text() != original}")
+            ok = False
+        else:
+            print("  PASS: dry-run shows the full diff (last line included) and writes nothing")
+
+        outcome, _ = run(dry_run=False, non_interactive=True)
+        if outcome != "skipped" or target_text() != original:
+            print(f"  FAIL: non-interactive outcome={outcome!r}, target changed={target_text() != original}")
+            ok = False
+        else:
+            print("  PASS: non-interactive skips the self-update and writes nothing")
+
+        outcome, _ = run(dry_run=False, non_interactive=False, answer="s")
+        if outcome != "skipped" or target_text() != original:
+            print(f"  FAIL: answer 's' outcome={outcome!r}, target changed={target_text() != original}")
+            ok = False
+        else:
+            print("  PASS: answering skip writes nothing")
+
+        outcome, _ = run(dry_run=False, non_interactive=False, answer="a")
+        if outcome != "written" or target_text() != new_text:
+            print(f"  FAIL: answer 'a' outcome={outcome!r}, target not updated")
+            ok = False
+        else:
+            print("  PASS: answering accept writes the template's copy")
+        return ok
+
+
+def test_self_update_reloads_ownership_only_when_written() -> bool:
+    """Ownership tables are reloaded from the script only when the self-update was actually written."""
+    print("\nTEST 15: ownership tables reload only after the self-update is written")
+    print("-" * 40)
+    import contextlib
+    import types
+
+    marker = ".ai/zz-selfupdate-marker"
+    with tempfile.TemporaryDirectory() as tmp:
+        source = Path(tmp) / "source"
+        target = Path(tmp) / "target"
+        rel = Path(".ai/scripts/upgrade-template.py")
+        (source / rel).parent.mkdir(parents=True)
+        (target / rel).parent.mkdir(parents=True)
+        (source / rel).write_text(_self_update_source_text(), encoding="utf-8")
+        (target / rel).write_text(UPGRADE_SCRIPT.read_text(encoding="utf-8"), encoding="utf-8")
+
+        def run_upgrade(dry_run, non_interactive, answer=None):
+            mod = load_upgrade_module()
+            if answer is None:
+                def no_prompt(prompt=""):
+                    raise AssertionError("prompted when it must not")
+                mod.input = no_prompt
+            else:
+                mod.input = lambda prompt="": answer
+            args = types.SimpleNamespace(source=str(source), target=str(target), dry_run=dry_run,
+                                         non_interactive=non_interactive, skills_only=False)
+            with contextlib.redirect_stdout(io.StringIO()):
+                mod._run_upgrade(args, source, target, str(source), None)
+            return mod
+
+        ok = True
+        mod = run_upgrade(dry_run=True, non_interactive=False, answer="a")
+        if marker in mod.TEMPLATE_OWNED:
+            print("  FAIL: dry-run reloaded ownership from an unwritten script")
+            ok = False
+        else:
+            print("  PASS: dry-run does not reload ownership tables")
+
+        mod = run_upgrade(dry_run=False, non_interactive=True)
+        if marker in mod.TEMPLATE_OWNED:
+            print("  FAIL: non-interactive run reloaded ownership from an unwritten script")
+            ok = False
+        else:
+            print("  PASS: non-interactive run does not reload ownership tables")
+
+        mod = run_upgrade(dry_run=False, non_interactive=False, answer="a")
+        if marker not in mod.TEMPLATE_OWNED:
+            print("  FAIL: accepted self-update did not reload ownership tables")
+            ok = False
+        else:
+            print("  PASS: accepted self-update is written and its ownership tables are reloaded")
+        return ok
+
+
+def test_http_source_refused() -> bool:
+    """http:// sources are refused before any clone or write."""
+    print("\nTEST 16: http:// sources are refused")
+    print("-" * 40)
+    import subprocess
+
+    with tempfile.TemporaryDirectory() as tmp:
+        target = Path(tmp)
+        result = subprocess.run(
+            [sys.executable, str(UPGRADE_SCRIPT), "--source", "http://example.invalid/repo",
+             "--target", str(target), "--non-interactive"],
+            capture_output=True, text=True, errors="replace",
+        )
+        combined = result.stdout + result.stderr
+        if result.returncode == 0 or "http:// sources are refused" not in combined or "Cloning template" in combined:
+            print(f"  FAIL: exit={result.returncode}; output: {combined.strip()[:200]}")
+            return False
+        if any(p.is_file() for p in target.rglob("*")):
+            print("  FAIL: files were written for a refused source")
+            return False
+        print("  PASS: http:// source refused with exit 1 before cloning; nothing written")
+        return True
+
+
 def main() -> int:
     print("=" * 60)
     print("  Upgrade Script Validation")
@@ -603,6 +756,9 @@ def main() -> int:
         test_three_tier_completeness,
         test_vscode_files_are_merged_not_owned,
         test_project_agents_survive_upgrade,
+        test_self_update_confirmed,
+        test_self_update_reloads_ownership_only_when_written,
+        test_http_source_refused,
     ]
 
     results = []
