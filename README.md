@@ -93,6 +93,7 @@ name is the skill name (`/<skill-name>` invokes it explicitly).
 | Skill | Purpose |
 |-------|---------|
 | **code-reviewer** | SOLID/CQRS/architecture review with ISO/IEC 25010 finding attribution |
+| **pre-commit-review** | Review uncommitted or unpushed changes for likely pull request comments — two-sided contracts, cancellation and cleanup, side effects, tests, claims |
 | **unit-tester** | MSTest + Moq unit tests, Reqnroll BDD scenarios, per-slice test plans |
 | **playwright-tester** | Playwright E2E, accessibility and visual regression tests |
 | **performance-engineer** | Profiling, query and caching optimisation, response times |
@@ -808,6 +809,14 @@ Claude will:
 
 The upgrade does not copy `.vscode/settings.json` or `.vscode/tasks.json`. It merges the template's fragments into them, and merges the template's `.claude/settings.json` into the project's copy. Project values win on conflicts, except the pinned Copilot keys. Details are in [Shared Settings Merge](#shared-settings-merge).
 
+### Reviewing Before You Commit
+
+```
+/pre-commit-review       # Read-only review of uncommitted and unpushed changes in five passes:
+                         # two-sided contracts, cancellation and cleanup, side effects, tests, claims.
+                         # Every finding states its evidence. Fixes run only when you ask.
+```
+
 ### High-Stakes Decisions (Council)
 
 ```
@@ -839,6 +848,7 @@ Claude loads these files automatically based on your task type:
 | Solution Scaffolding | `.ai/skills/solution-generator/SKILL.md`, `.ai/skills/vertical-slices/SKILL.md`, `.ai/reference/traceability.md` |
 | Solution Scaffold Templates | `.ai/reference/templates/solution/README.md`, `.ai/scripts/scaffold-solution.py` |
 | Gap Validation | `.ai/skills/gap-review/SKILL.md` |
+| Pre-Commit Review | `.ai/skills/pre-commit-review/SKILL.md`, `.ai/skills/code-reviewer/SKILL.md` |
 | Existing-Repo Review | `.ai/skills/review-solution/SKILL.md`, `.ai/reference/critical-rules.md`, `.ai/reference/quality-model.md` |
 | Domain Modeling | `.ai/skills/ubiquitous-language/SKILL.md`, `.ai/skills/usecase-specification/SKILL.md`, `.ai/skills/user-story/SKILL.md`, `.ai/reference/traceability.md` |
 | Skill Creation | `.ai/skills/skill-creator/SKILL.md` |
