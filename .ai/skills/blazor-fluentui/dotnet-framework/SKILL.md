@@ -65,22 +65,32 @@ public class OrdersController : ControllerBase
 var builder = WebApplication.CreateBuilder(args);
 var app = builder.Build();
 
+// Requires AddAuthentication(...).AddJwtBearer(...) and UseAuthentication() (see examples/web-api.example.cs)
 var orders = app.MapGroup("/api/orders")
     .WithTags("Orders")
-    .WithOpenApi();
+    .WithOpenApi()
+    .RequireAuthorization();
 
-orders.MapGet("/{id}", async (Guid id, IQuerySession session) =>
+orders.MapGet("/{id}", async (Guid id, ClaimsPrincipal user, IQuerySession session) =>
 {
     var order = await session.LoadAsync<Order>(id);
-    return order is not null ? Results.Ok(order) : Results.NotFound();
+    // Not owned by the caller is a 404, so other customers' orders are not revealed
+    return Guid.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out var callerId)
+        && order is not null && order.CustomerId == callerId
+        ? Results.Ok(order)
+        : Results.NotFound();
 })
 .WithName("GetOrder")
 .Produces<Order>(StatusCodes.Status200OK)
 .Produces(StatusCodes.Status404NotFound);
 
-orders.MapPost("/", async (CreateOrderCommand cmd, IMessageBus bus) =>
+orders.MapPost("/", async (CreateOrderCommand cmd, ClaimsPrincipal user, IMessageBus bus) =>
 {
-    var orderId = await bus.InvokeAsync<Guid>(cmd);
+    // The customer is the authenticated caller, never a value from the request body
+    if (!Guid.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out var callerId))
+        return Results.Unauthorized();
+
+    var orderId = await bus.InvokeAsync<Guid>(cmd with { CustomerId = callerId });
     return Results.Created($"/api/orders/{orderId}", orderId);
 })
 .WithName("CreateOrder")
