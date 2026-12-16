@@ -192,6 +192,13 @@
     ]
   },
   {
+    "template": "files/src/{ApplicationName}.App.Web/Extensions/StartupGuardExtensions.cs.txt",
+    "output": "src/{ApplicationName}.App.Web/Extensions/StartupGuardExtensions.cs",
+    "when": [
+      "web"
+    ]
+  },
+  {
     "template": "files/src/{ApplicationName}.App.Web/HealthChecks/ApiHealthCheck.cs.txt",
     "output": "src/{ApplicationName}.App.Web/HealthChecks/ApiHealthCheck.cs",
     "when": [
@@ -650,6 +657,11 @@
     "when": []
   },
   {
+    "template": "files/src/{ApplicationName}.Clients/Api/Models/{Entity}Page.cs.txt",
+    "output": "src/{ApplicationName}.Clients/Api/Models/{Entity}Page.cs",
+    "when": []
+  },
+  {
     "template": "files/src/{ApplicationName}.Clients/Api/Models/{Entity}Status.cs.txt",
     "output": "src/{ApplicationName}.Clients/Api/Models/{Entity}Status.cs",
     "when": []
@@ -687,6 +699,11 @@
   {
     "template": "files/src/{ApplicationName}.Common/Constants/DatabaseConstants.cs.txt",
     "output": "src/{ApplicationName}.Common/Constants/DatabaseConstants.cs",
+    "when": []
+  },
+  {
+    "template": "files/src/{ApplicationName}.Common/Constants/PagingLimits.cs.txt",
+    "output": "src/{ApplicationName}.Common/Constants/PagingLimits.cs",
     "when": []
   },
   {
@@ -859,6 +876,11 @@
     "when": []
   },
   {
+    "template": "files/src/{ApplicationName}.Domains/DomainRefusalException.cs.txt",
+    "output": "src/{ApplicationName}.Domains/DomainRefusalException.cs",
+    "when": []
+  },
+  {
     "template": "files/src/{ApplicationName}.Domains/Extensions/ServiceCollectionExtensions.cs.txt",
     "output": "src/{ApplicationName}.Domains/Extensions/ServiceCollectionExtensions.cs",
     "when": []
@@ -999,6 +1021,11 @@
     "when": []
   },
   {
+    "template": "files/src/{ApplicationName}.Models/{Entity}Page.cs.txt",
+    "output": "src/{ApplicationName}.Models/{Entity}Page.cs",
+    "when": []
+  },
+  {
     "template": "files/src/{ApplicationName}.Resources/Properties/Resources.Designer.cs.txt",
     "output": "src/{ApplicationName}.Resources/Properties/Resources.Designer.cs",
     "when": []
@@ -1021,6 +1048,16 @@
   {
     "template": "files/src/{ApplicationName}.Service.Api/Extensions/DataContextExtensions.cs.txt",
     "output": "src/{ApplicationName}.Service.Api/Extensions/DataContextExtensions.cs",
+    "when": []
+  },
+  {
+    "template": "files/src/{ApplicationName}.Service.Api/Extensions/RateLimitingExtensions.cs.txt",
+    "output": "src/{ApplicationName}.Service.Api/Extensions/RateLimitingExtensions.cs",
+    "when": []
+  },
+  {
+    "template": "files/src/{ApplicationName}.Service.Api/Extensions/StartupGuardExtensions.cs.txt",
+    "output": "src/{ApplicationName}.Service.Api/Extensions/StartupGuardExtensions.cs",
     "when": []
   },
   {
@@ -1196,6 +1233,11 @@
   {
     "template": "files/tests/{ApplicationName}.Service.Tests/HealthEndpointTests.cs.txt",
     "output": "tests/{ApplicationName}.Service.Tests/HealthEndpointTests.cs",
+    "when": []
+  },
+  {
+    "template": "files/tests/{ApplicationName}.Service.Tests/StartupGuardTests.cs.txt",
+    "output": "tests/{ApplicationName}.Service.Tests/StartupGuardTests.cs",
     "when": []
   },
   {

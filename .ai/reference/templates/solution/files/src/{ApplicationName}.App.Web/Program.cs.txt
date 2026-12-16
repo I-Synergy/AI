@@ -37,6 +37,12 @@ if (builder.Environment.IsDevelopment())
 else
     telemetryBuilder.AddApplicationInsightsExporter();
 
+// ===== AUTHENTICATION AND AUTHORIZATION =====
+// No authentication scheme is registered. The deployment sets the default authorization policy; the startup guard
+// below refuses to start outside Development without one (or without Security:AllowAnonymous=true).
+builder.Services.AddAuthentication();
+builder.Services.AddAuthorization();
+
 // ===== UI =====
 builder.Services.AddRazorComponents().AddInteractiveServerComponents();
 
@@ -49,12 +55,18 @@ builder.Services.AddWebHealthChecks();
 
 var app = builder.Build();
 
+// Refuses to start outside Development unless a default authorization policy is configured or
+// Security:AllowAnonymous is true.
+app.EnsureSecureStartup();
+
 if (!app.Environment.IsDevelopment())
 {
     app.UseHsts();
 }
 
 app.UseHttpsRedirection();
+app.UseAuthentication();
+app.UseAuthorization();
 app.UseAntiforgery();
 app.MapStaticAssets();
 
@@ -62,11 +74,11 @@ app.MapStaticAssets();
 app.MapHealthChecks("/health/live", new HealthCheckOptions
 {
     Predicate = check => check.Tags.Contains("live"),
-});
+}).AllowAnonymous();
 app.MapHealthChecks("/health/ready", new HealthCheckOptions
 {
     Predicate = check => check.Tags.Contains("ready"),
-});
+}).AllowAnonymous();
 
 app.MapRazorComponents<{ApplicationName}.App>()
     .AddInteractiveServerRenderMode();

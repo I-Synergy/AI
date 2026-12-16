@@ -20,9 +20,13 @@ Solution scaffolded from the .NET template.
 
 ## Before you expose it
 
-The API is **anonymous**: no route requires authentication, and none declares `401`. Rate limiting, HTTPS and HSTS are
-configured; authentication is not. Add an authentication module before the API is reachable outside a trusted network,
-and before any write route is exposed.
+The API and the web head bind to localhost only: no external endpoints are declared. Outside Development each host
+**refuses to start** unless a default authorization policy (`AuthorizationOptions.FallbackPolicy`) is configured or
+`Security:AllowAnonymous` is set to `true`. The scaffold configures neither, so a deployment must choose one of them
+explicitly. No authentication scheme is registered; add one before the API is reachable outside a trusted network.
+
+Rate limiting (per caller, 429 with `Retry-After`), HTTPS and HSTS are configured. The OpenAPI document is served in
+Development only.
 
 ## Common tasks
 
@@ -30,4 +34,7 @@ and before any write route is exposed.
 - Test: `dotnet test {ApplicationName}.slnx`
 - Create the first migration (no migrations are shipped):
   `dotnet ef migrations add Initial --project src/{ApplicationName}.Data.<Provider> --startup-project src/{ApplicationName}.Data.<Provider>`
+- Apply migrations outside Development: build a bundle with `dotnet ef migrations bundle` and run it in the deployment
+  step under a schema-owner identity. The API runs migrations at startup in Development only, and its connection
+  string is a data-only role.
 - Design-time connection string: set `DESIGN_TIME_CONNECTION_STRING` in the environment. The factory carries no credentials.

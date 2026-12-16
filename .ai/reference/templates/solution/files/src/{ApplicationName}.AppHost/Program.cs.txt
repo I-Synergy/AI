@@ -56,18 +56,18 @@ var databaseServer = builder.AddAzurePostgresFlexibleServer(AspireNames.{applica
 var database = databaseServer.AddDatabase(AspireNames.{applicationname}_database);
 {{/if}}
 
+// The API and the web head are internal: no external endpoints are declared, so they bind to localhost only.
+// A deployment publishes them through its own ingress, behind the authorization that rule 23 requires.
 var api = builder.AddDotnetProject(AspireNames.{applicationname}_api, @"../{ApplicationName}.Service.Api/{ApplicationName}.Service.Api.csproj")
     .WithReference(database)
     .WaitFor(database)
-    .WithHttpHealthCheck("/health/ready")
-    .WithExternalHttpEndpoints();
+    .WithHttpHealthCheck("/health/ready");
 
 {{#if web}}
 var web = builder.AddDotnetProject(AspireNames.{applicationname}_app_web, @"../{ApplicationName}.App.Web/{ApplicationName}.App.Web.csproj")
     .WithReference(api)
     .WaitFor(api)
-    .WithHttpHealthCheck("/health/ready")
-    .WithExternalHttpEndpoints();
+    .WithHttpHealthCheck("/health/ready");
 {{/if}}
 {{#if maui}}
 var mauiApp = builder.AddMauiProject(AspireNames.{applicationname}_app, @"../{ApplicationName}.App/{ApplicationName}.App.csproj");

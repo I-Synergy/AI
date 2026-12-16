@@ -177,6 +177,15 @@ public async Task GetById_UnknownId_ReturnsNotFound()
 
 Request bodies are anonymous objects and responses are read as `JsonElement`. The tests pin the wire contract, not the C# types behind it.
 
+### Security defaults under test
+
+The service tests pin the defaults in critical rules 23 and 32. Each one boots the real host with `UseEnvironment(...)`. `StartupGuardTests` is in the scaffold; the other two are the cases a project adds:
+
+- **Startup guard (`StartupGuardTests`).** In Development the host starts without an authorization policy. Outside Development it refuses to start (`Assert.ThrowsExactly<InvalidOperationException>`) unless `AuthorizationOptions.FallbackPolicy` is set or `Security:AllowAnonymous` is `true`.
+- **Rate limit.** A test sends requests past the `RateLimits.Api` permit and expects `429` with a `Retry-After` header. Each caller has its own window, so the test uses one client per caller.
+- **Refusals.** A `DomainRefusalException` answers 400 with its message. A defect (any other exception) answers a generic 500 whose body does not contain the exception text.
+- **Development-only surfaces.** The OpenAPI document route is not served outside Development, and startup migrations do not run there.
+
 ## Data layer tests
 
 `{Name}.Data.{Provider}.Tests` checks the model without a server. The design-time factory is the same path `dotnet ef migrations add` uses, so these tests see the configuration the migrations come from:

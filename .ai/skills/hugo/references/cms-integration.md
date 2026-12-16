@@ -97,7 +97,7 @@ Sveltia CMS needs a GitHub sign-in proxy in production, because the browser cann
 
 #### Option 1: Maintained sveltia-cms-auth Worker
 
-**1. Deploy the Worker**: Use the Deploy to Cloudflare Workers button in its README, or clone it and run `npx wrangler deploy`. Note the Worker URL (`https://sveltia-cms-auth.<SUBDOMAIN>.workers.dev`).
+**1. Deploy the Worker**: Use the Deploy to Cloudflare Workers button in its README, or clone it and run `npx wrangler@4.173.1 deploy`. Note the Worker URL (`https://sveltia-cms-auth.<SUBDOMAIN>.workers.dev`).
 
 **2. Register a GitHub App**: Follow Step 2 of its README, using the pre-filled link. Set the redirect URI to `<WORKER_URL>/callback`. Grant Contents and Pull requests read and write, and Metadata read-only. Install the app only on the site repository.
 
@@ -219,7 +219,7 @@ Only consider TinaCMS if:
 **1. Install TinaCMS:**
 
 ```bash
-npm install tinacms
+npm install tinacms@3.15.2
 ```
 
 **2. Create `tina/config.ts`:**

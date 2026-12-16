@@ -90,6 +90,7 @@ Read `references/postgres-full-text.md` — custom dictionaries without stopword
 - ALWAYS review generated SQL before applying migrations
 - ALWAYS get explicit user confirmation before running `dotnet ef database update` or any drop (table, column, schema or database). Show the exact command and the target connection first, and wait for the user's yes
 - NEVER apply migrations directly to production (use CI/CD)
+- Migrations run at startup in Development only. Elsewhere a deployment step runs a migration bundle under a schema-owner identity; the API connects with a data-only role and never holds the DDL credential (critical rule 23)
 - ALWAYS test migrations with rollback in development
 - ALWAYS backup database before applying migrations
 - Document breaking changes in migration comments

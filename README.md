@@ -160,7 +160,7 @@ the built-in `aspire-skills` source, and the `Aspire` preset selects all seven:
 |-------|---------|
 | **technical-writer** | XML docs, API docs, architecture diagrams, READMEs |
 | **hugo** | Hugo + Tailwind v4 sites, headless CMS, Cloudflare deployment |
-| **book-to-skill** | Turn a PDF/EPUB book into a reusable skill. Book text is treated as data; running the extraction script and writing files ask first |
+| **book-to-skill** | Turn a PDF/EPUB book into a reusable skill. Book text is treated as data; running the extraction script and writing files ask first. Output is staged in `.ai/tmp/book_skill_stage/` (gitignored); it is copied to `~/.claude/skills/` only after a clear yes, and an existing folder is never overwritten |
 
 #### Template Tooling
 
@@ -258,7 +258,11 @@ See `.ai/reference/tokens.md` for complete definitions.
 - manages package versions centrally (`Directory.Packages.props`), treats NuGet audit findings as errors, and sets `LangVersion` 15.0 on the .NET 11 SDK;
 - offers optional projects: an Aspire AppHost (`apphost`), a MAUI head for Windows, Android and Apple (`maui`), a plain-Razor web head (`web`) and a SQLite device store (`sqlite-device`);
 - regenerates its Kiota client from the API's OpenAPI document on every Debug build of `Service.Api`;
-- ships one sample entity (`Item` by default) with handlers, endpoints, client code and tests, so it builds before you write any code.
+- ships one sample entity (`Item` by default) with handlers, endpoints, client code and tests, so it builds before you write any code;
+- starts safely by default: the AppHost declares no external endpoints, no authentication scheme is registered, and `EnsureSecureStartup()` refuses to start outside Development unless a default authorization policy or `Security:AllowAnonymous=true` is set;
+- rate limits every route through one named, per-caller policy (`RateLimits.Api`: 1000 requests per minute, `429` with `Retry-After`), and the web head has no limiter;
+- serves the OpenAPI document and applies migrations at startup in Development only; elsewhere a deployment step runs a migration bundle under a schema-owner identity, and the API connects with a data-only role;
+- returns lists one page at a time, bounded by `PagingLimits` (default 20, maximum 100), and answers callers only with `DomainRefusalException` messages.
 
 Flags, the generated layout, prerequisites and what you still create yourself are in the "Scaffold the Solution (Optional)" section of [TEMPLATE-USAGE.md](TEMPLATE-USAGE.md).
 
@@ -381,9 +385,13 @@ Claude Code reads `.claude/settings.json`, which wires three hooks:
 |------|------|--------------|
 | `SessionStart` | Every session start, resume, clear or compact | Runs `sync-platforms.py`, then prints `.ai/session-context.md` (skipped while it is the unfilled placeholder) |
 | `PostToolUse` | An edit under `.ai/skills/`, `.ai/agents/` or `.ai/instructions/` | Re-runs `sync-platforms.py` so the adapters and `.claude/rules/` pick up the change |
-| `Stop` | End of a turn | Builds the solution, only when `src/` or `tests/` changed since the last good build (Claude Code only) |
+| `Stop` | End of a turn | Builds the solution, only when `src/` or `tests/` changed since the last good build (Claude Code only). A failed build exits 2: the stop is refused and the errors reach the model. A payload with `stop_hook_active` set exits 0 at once, so a failing build cannot trap the session in a stop loop |
 
 The hook logic lives in `.ai/scripts/hooks/` and runs through `py.sh`, which uses `python3` when it works and `python` otherwise. The scripts are shared with Copilot, but are wired only in `.claude/settings.json`. The hooks are an enhancement, not a control. Whether the Copilot harness also runs them is checked by a probe: `.ai/tmp/hook-probe.log` records which harness fired the `SessionStart` hook.
+
+**Stop hook opt-out.** Building runs the repository's own code (MSBuild targets, analyzers, source generators). On an untrusted checkout, set `AI_SKIP_STOP_BUILD=1` in the environment that starts Claude Code: the hook then exits 0 without building and says so on stderr. Leave it unset for checkouts you trust.
+
+**Permissions.** `.claude/settings.json` carries a `deny` list (`rm -rf`, `git push --force` and `-f`, `gh repo delete`, `gh release delete`, reading `.env` files and `*.pfx` or `*.p8` keys) and an `ask` list. The `ask` list prompts before edits to the settings, the hook scripts, the agents and the workflows, and before `git push`, `git reset --hard`, `git clean`, `gh release`, `gh workflow run`, `dotnet ef database update` or `drop`, `dotnet nuget push`, `npm publish`, `curl`, `wget` and `Invoke-WebRequest`.
 
 #### GitHub Copilot
 
@@ -809,6 +817,8 @@ Claude will:
                          # The repository's own scripts and validators are never run.
 ```
 
+The script takes `--source` (the template repository, a path or an `https://` or `git@` URL) and `--target` (the project). `--ref <tag|branch|commit>` pins the template to one revision: it is fetched shallow and the resolved commit is printed. Each changed or new item is approved on its own. `--non-interactive` copies new files, skips changed ones, applies no new hook, permission or setting, and does not create a missing `.claude/settings.json`: a missing settings file is created only after you approve it.
+
 The upgrade refuses `http://` sources. Its own script, `upgrade-template.py`, is a changed file too: the full diff is shown and the script is replaced only after you accept it (never in `--dry-run` or `--non-interactive` mode).
 
 The upgrade does not copy `.vscode/settings.json` or `.vscode/tasks.json`. It merges the template's fragments into them, and merges the template's `.claude/settings.json` into the project's copy. Project values win on conflicts, except the pinned Copilot keys. Details are in [Shared Settings Merge](#shared-settings-merge).
@@ -940,10 +950,10 @@ A successful merge to `main` triggers `.github/workflows/ci.yml`, which versions
 
 The step writes the values to `$GITHUB_OUTPUT`. This repository has no .NET solution, so the workflow does not pass them to MSBuild — a project generated from this template can.
 
-**What the workflow does:** derives the build number → generates release notes from the commits since the previous tag → creates and pushes the annotated tag `$BUILD_NUMBER` (no `v` prefix) → runs `gh release create "$BUILD_NUMBER" --verify-tag --notes-file …`.
+**Jobs:** `score` runs the validation harness (`.ai/tests/score-harness.py`) with read-only permissions and a checkout that keeps no credentials. `release` needs `score` and derives the build number → generates release notes from the commits since the previous tag → creates and pushes the annotated tag `$BUILD_NUMBER` (no `v` prefix) → runs `gh release create "$BUILD_NUMBER" --verify-tag --notes-file …`. Both jobs run only on `main`: a manual run from any other branch starts nothing. Every action in both workflows is pinned to a full commit SHA, with its version as a comment.
 
 **Behaviour:** runs are serialised and never cancelled; an existing tag is reported and skipped; `main` is never modified (only a tag is pushed), so branch protection that requires pull requests does not block the release; `CHANGELOG.md` is not touched; a manual run accepts a `build_number` input.
 
-**Permissions:** the workflow requests `contents: write` to push the tag and create the release. `GITHUB_TOKEN` is sufficient because no branch push is attempted.
+**Permissions:** only the `release` job requests `contents: write`, to push the tag and create the release; `score` is read-only and holds no release token. `GITHUB_TOKEN` is sufficient because no branch push is attempted.
 
 ## [License](LICENSE)

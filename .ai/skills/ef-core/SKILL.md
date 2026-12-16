@@ -73,7 +73,7 @@ Your goal is to help me follow best practices when working with Entity Framework
 
 - Use in-memory database provider for unit tests
 - Create separate testing contexts with SQLite for integration tests
-- Mock DbContext and DbSet for pure unit tests
+- Do not mock DbContext or DbSet: run handler tests against the real DataContext on the in-memory provider with NullLogger (see `.ai/reference/critical-rules.md` rule 31). Mock only a narrow external seam that a handler must not call
 - Test migrations in isolated environments
 - Consider snapshot testing for model changes
 

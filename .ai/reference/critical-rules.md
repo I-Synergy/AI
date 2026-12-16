@@ -262,7 +262,7 @@ public int StatusId { get; set; }
 
 Every solution MUST include `{ApplicationName}.Common` and `{ApplicationName}.Resources`. `Common` references `Resources`. Every other project references `Common`, directly or transitively. Shared types, especially enumerations, MUST live in `Common`, never in a domain or data project where they create cross-dependencies.
 
-`Common` folders: `Constants/` (`AspireNames`, `ConnectionStrings`, `DatabaseConstants`, `RateLimits`), `Converters/`, `Enumerations/`, `Factories/`, `Models/` (`HttpClientSettings`). Resource strings live in `{ApplicationName}.Resources` (`Properties/Resources.resx`, default namespace `{ApplicationName}.Resources`).
+`Common` folders: `Constants/` (`AspireNames`, `ConnectionStrings`, `DatabaseConstants`, `PagingLimits`, `RateLimits`), `Converters/`, `Enumerations/`, `Factories/`, `Models/` (`HttpClientSettings`). Resource strings live in `{ApplicationName}.Resources` (`Properties/Resources.resx`, default namespace `{ApplicationName}.Resources`).
 
 ```
 // CORRECT — Enum defined once in Common, consumed everywhere
@@ -356,7 +356,7 @@ All agents are defined in `.ai/agents/` and hard-linked to `.claude/agents/` for
 
 Every API endpoint route MUST explicitly declare every status code it can return, via `.Produces<T>()`, `.Produces(statusCode)` or `.ProducesValidationProblem()`. Never rely on inference: OpenAPI and the generated client need the metadata.
 
-The scaffold's API is anonymous by default. An anonymous route declares no `401`. A route that requires authentication declares `.Produces(StatusCodes.Status401Unauthorized)`. Every route in the rate-limited group also declares `429`.
+The scaffold's routes declare no authorization of their own; the host's default authorization policy applies, and outside Development the host refuses to start without one (rule 23). A route that needs its own policy declares `.Produces(StatusCodes.Status401Unauthorized)`. Every route in the rate-limited group also declares `429`.
 
 ```csharp
 // CORRECT — the rendered Items endpoints (anonymous, rate limited)
@@ -583,34 +583,48 @@ group.MapPost("", AddItemAsync)
 
 A missing or malformed body is answered 400 before the filter runs. Errors are grouped by member, so two errors on one member are reported together.
 
-## 23. Rate Limiting and HTTPS Enforcement
+## 23. API Security Defaults: Startup Guard, Rate Limiting, HTTPS and Migrations
 
-Every API project MUST configure rate limiting and HTTPS redirection.
+Every API host and web head applies these defaults. A deployment changes them through its own configuration. It never removes the guard, adds a fixed credential, or sets the anonymous switch in a shipped configuration file.
+
+- **Exposure.** The AppHost declares no external endpoints (`WithExternalHttpEndpoints()` is not used). The API and the web head bind to localhost. A deployment publishes them through its own ingress.
+- **Startup guard.** Outside Development the host refuses to start unless a default authorization policy is configured (`AuthorizationOptions.FallbackPolicy`) or `Security:AllowAnonymous` is `true`. The guard is `app.EnsureSecureStartup()`, called once after `builder.Build()`. The scaffold registers no authentication scheme and sets neither option. A fallback policy needs a scheme that can challenge: without one, a rejected request is answered 500, not 401.
+- **Pipeline order (API).** `UseExceptionHandler`, `UseHttpsRedirection`, the health probes, `UseAuthentication`, `UseRateLimiter`, `UseAuthorization`, then the endpoints. The probes come before authentication, so a default policy never fails them. The web head uses `UseHttpsRedirection`, `UseAuthentication`, `UseAuthorization`, then `UseAntiforgery`, and has no rate limiter.
+- **Rate limiting.** One named policy, `RateLimits.Api` (`"api"`), is attached to every endpoint group with `RequireRateLimiting`. Each caller has a fixed window of 1000 requests per minute. A caller is its authenticated subject when there is one, and its remote IP address otherwise (IPv6 grouped by /64). A rejected request gets `429 Too Many Requests` with `Retry-After`. Forwarded headers are not read. The limiter lives in one process, so replicas each allow the full limit.
+- **Migrations.** The API applies migrations at startup in Development only, with no flag. Elsewhere a deployment step runs a migration bundle under a schema-owner identity. The API connects with a data-only role (SELECT, INSERT, UPDATE, DELETE) and never receives the DDL credential.
+- **OpenAPI.** The document is mapped (`MapOpenApi`) in Development only. The Debug build still writes it, because it runs with the Development environment, and Kiota regeneration reads it from there.
+- **Lists.** A list endpoint returns one page: `page` (default 1) and `pageSize` (default `PagingLimits.DefaultPageSize`, 20). The server maximum is `PagingLimits.MaxPageSize` (100). The query handler applies the bounds, so the endpoint, the Kiota client and every head get the same limits.
 
 ```csharp
-// CORRECT — Rate limiter and HTTPS configured
-var builder = WebApplication.CreateBuilder(args);
-
-builder.Services.AddRateLimiter(options =>
-{
-    options.AddFixedWindowLimiter("api", config =>
-    {
-        config.PermitLimit = 1000;
-        config.Window = TimeSpan.FromMinutes(1);
-        config.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
-        config.QueueLimit = 0;
-    });
-});
+// CORRECT — Service.Api/Program.cs: guard, fixed middleware order, probes before authentication
+builder.Services.AddAuthentication();
+builder.Services.AddAuthorization();
+builder.Services.AddApiRateLimiting();          // the "api" policy, partitioned per caller
 
 var app = builder.Build();
+app.EnsureSecureStartup();                      // refuses to start outside Development without a default policy
 
+app.UseExceptionHandler();
+if (app.Environment.IsDevelopment())
+    app.MapOpenApi();
 app.UseHttpsRedirection();
+app.UseHealthChecks("/health", new HealthCheckOptions { Predicate = r => r.Tags.Contains("live") });
+app.UseAuthentication();
 app.UseRateLimiter();
+app.UseAuthorization();
 
-app.Run();
+var group = app.MapGroup("/items")
+    .RequireRateLimiting(RateLimits.Api);       // the policy is attached to the route group
 
-// WRONG — No rate limiting, no HTTPS redirection
+if (app.Environment.IsDevelopment())
+    await DatabaseInitializer.InitializeAsync(app.Services);
+
+// WRONG — a limiter nobody attaches, a guard-less start, OpenAPI and DDL in every environment
+builder.Services.AddRateLimiter(options => options.AddFixedWindowLimiter("api", config => { }));
 var app = builder.Build();
+app.UseRateLimiter();                           // no route carries the policy: nothing is limited
+app.MapOpenApi();                               // published everywhere
+await DatabaseInitializer.InitializeAsync(app.Services);   // the API runs DDL in production
 app.Run();
 ```
 
@@ -640,6 +654,8 @@ public enum PaymentStatus
 
 Inserting a member in declaration order relabels every persisted row / flips every stored setting.
 
+The scaffold's JSON converter reads only defined members, by name or by number. An undefined value is refused with a `JsonException`, which the minimal API answers as 400, so a request cannot store a value the enum does not define.
+
 ## 25. Bound Breaking Package Ranges
 
 Pin known-incompatible transitive packages with an upper bound so the mismatch fails at restore instead of compile:
@@ -665,6 +681,8 @@ env:
 env:
   GOOGLE_PLAY_SA_JSON: '{ "type": "service_account", ... }'   # LEAK
 ```
+
+The scaffold's `.gitignore` ignores `.env` and `.env.*` files and key material (`*.pem`, `*.key`, `*.p8`, `*.p12`, `*.pfx`, `*.jks`, `*.keystore`, `*.mobileprovision`). Keep those entries when the ignore list changes.
 
 ## 27. Interfaces: `Abstractions/` Folder, Highest Shared Project
 
@@ -772,6 +790,24 @@ var dataContext = new Mock<DataContext>();
 
 `Service.Tests` boots the real `Service.Api` through `WebApplicationFactory<Program>` and replaces the provider `DataContext` with the in-memory one.
 
+## 32. Refusals: Only a Domain Refusal Reaches the Caller
+
+A handler refuses an operation with a dedicated type, and an endpoint answers only that type's message. `ResourceNotFoundException` (answered 404) and `DomainRefusalException` (answered 400 with its message) both derive from `Exception`, not from `InvalidOperationException`. Any other exception, including an `InvalidOperationException` raised by a defect, reaches the host's exception handler. The host logs it and answers a generic 500 without its text.
+
+```csharp
+// CORRECT — the handler names the refusal; the endpoint catches the two domain types only
+throw new DomainRefusalException("The item could not be created.");     // in the handler
+
+catch (ResourceNotFoundException) { return TypedResults.NotFound(); }
+catch (DomainRefusalException exception) { return Refused(exception.Message); }
+
+// WRONG — a framework exception's text reaches the caller, and a defect looks like a refusal
+catch (InvalidOperationException exception) { return Refused(exception.Message); }
+
+// WRONG — a refusal raised as a framework exception
+throw new InvalidOperationException("The item could not be created.");
+```
+
 ## Quick Violation Checklist
 
 Before submitting code, verify you haven't violated these:
@@ -801,11 +837,13 @@ Before submitting code, verify you haven't violated these:
 - [ ] Every API project registers a document transformer (servers URL) and schema transformer (type mapping) in `AddOpenApi()`
 - [ ] Every API has a Kiota-generated client project — never use raw `HttpClient` to call an internal API
 - [ ] Kiota version pinned in `dotnet-tools.json` with `rollForward: false`
-- [ ] API project `.csproj` includes `OpenAPI` MSBuild target that runs `dotnet kiota generate` after every build
+- [ ] API project `.csproj` writes the OpenAPI document on Debug builds (rule 19) and runs the Kiota generation as a Debug-only target (rule 21)
 - [ ] Client project uses `Microsoft.Kiota.Bundle` and `Microsoft.Extensions.Http`
 - [ ] Generated client source (`Api/`, `Models/`, `ApiClient.cs`, `kiota-lock.json`) is committed
 - [ ] POST/PUT routes use `.WithValidation<T>()` with Data Annotations on request models
-- [ ] Rate limiting configured (`AddRateLimiter` + `UseRateLimiter`) and `UseHttpsRedirection` called
+- [ ] Rate limiter attached to every route group (`RequireRateLimiting(RateLimits.Api)`), `UseHttpsRedirection` called, and the startup guard (`EnsureSecureStartup`) called (rule 23)
+- [ ] Lists are paged with the server maximum (`PagingLimits`) (rule 23)
+- [ ] Handlers refuse with `DomainRefusalException` or `ResourceNotFoundException`; endpoints catch only those types (rule 32)
 - [ ] Persisted/serialized enums declare explicit `= 0, = 1, …` values with a "never renumber" comment
 - [ ] Known-incompatible transitive packages are upper-bounded in `Directory.Packages.props`
 - [ ] Package versions only in `Directory.Packages.props`; NuGet audit errors (NU1900-NU1905) kept on

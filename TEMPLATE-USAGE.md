@@ -185,6 +185,15 @@ Acme/
 
 The sample `Item` slice is generated end to end: create, update, delete, get by id and list, with their endpoints, client code, pages and tests.
 
+#### Security defaults
+
+- **No external endpoints.** The AppHost declares none. The API and the web head bind to localhost; a deployment publishes them through its own ingress.
+- **Startup guard.** Outside Development the API and the web head refuse to start unless `AuthorizationOptions.FallbackPolicy` is configured or `Security:AllowAnonymous` is `true`. The scaffold sets neither, so a deployment must choose one. No authentication scheme is registered.
+- **Rate limiting.** Every API route group carries the `RateLimits.Api` policy: 1000 requests per minute per caller (the authenticated subject, otherwise the client IP, IPv6 at /64), `429` with `Retry-After`. The limiter is per process, so replicas each allow the full limit.
+- **OpenAPI and migrations in Development only.** The API maps the document and applies migrations at startup only in Development. A deployment runs a migration bundle under a schema-owner identity; the API connects with a data-only role.
+- **Paged lists.** A list returns one page, `pageSize` defaults to 20 and is capped at 100 (`PagingLimits`).
+- **Refusals.** Callers see only the message of a `DomainRefusalException`. Any other exception is logged and answered as a generic 500.
+
 #### What you create yourself
 
 - **Migrations.** The scaffold ships no `Migrations/` folder. After `dotnet tool restore`, create the first one:
@@ -228,7 +237,7 @@ dotnet test
 
 On a machine where MSBuild node reuse exhausts memory, set `MSBUILDDISABLENODEREUSE=1` and pass `-nodeReuse:false` to every build.
 
-The Claude Code `Stop` hook builds a solution only when its `.sln` or `.slnx` file is in the project root. The default output folder is a subfolder, so build a solution rendered there yourself.
+The Claude Code `Stop` hook builds a solution only when its `.sln` or `.slnx` file is in the project root. The default output folder is a subfolder, so build a solution rendered there yourself. On an untrusted checkout, set `AI_SKIP_STOP_BUILD=1` to skip the hook's build.
 
 Kiota regenerates `src/Acme.Clients/Api/` on every Debug build of `Service.Api`, from `openapi/Acme.Service.Api.json`. To build without regenerating (CI, or a run that must not rewrite committed files), pass `-p:AcmeGenerateApiClient=false`.
 
@@ -618,13 +627,13 @@ Steps:
 ### Upgrading an Existing Project
 
 ```bash
-python .ai/scripts/upgrade-template.py /path/to/YourProject
+python .ai/scripts/upgrade-template.py --source /path/to/template --target /path/to/YourProject
 
 # Review each diff interactively:
 # [a]ccept  [s]kip  [q]uit
 
-# Or run non-interactively in CI:
-python .ai/scripts/upgrade-template.py /path/to/YourProject --non-interactive
+# Or run non-interactively in CI (new files are copied, changed files are skipped):
+python .ai/scripts/upgrade-template.py --source /path/to/template --target /path/to/YourProject --non-interactive
 ```
 
 The same script installs the template into a project that has none of it — any

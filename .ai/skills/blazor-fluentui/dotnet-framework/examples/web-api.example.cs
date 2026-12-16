@@ -9,14 +9,14 @@
  * - MartenDB document storage
  * - JWT authentication and authorization
  * - Request validation and error handling
- * - API versioning and Swagger documentation
+ * - API versioning and OpenAPI documentation
  *
  * Technologies:
  * - ASP.NET Core 8.0+
  * - Wolverine for CQRS
  * - MartenDB for persistence
  * - JWT Bearer authentication
- * - FluentValidation for request validation
+ * - Data Annotations and IValidatableObject for request validation
  *
  * Lines: ~550
  * Complexity: Intermediate
@@ -32,7 +32,7 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
 using System.Threading.RateLimiting;
-using FluentValidation;
+using System.ComponentModel.DataAnnotations;
 using Marten;
 using Wolverine;
 
@@ -45,32 +45,7 @@ var builder = WebApplication.CreateBuilder(args);
 // Configure services
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
-builder.Services.AddSwaggerGen(c =>
-{
-    c.SwaggerDoc("v1", new() { Title = "Blog API", Version = "v1" });
-    c.AddSecurityDefinition("Bearer", new()
-    {
-        Description = "JWT Authorization header using Bearer scheme",
-        Name = "Authorization",
-        In = Microsoft.OpenApi.Models.ParameterLocation.Header,
-        Type = Microsoft.OpenApi.Models.SecuritySchemeType.ApiKey,
-        Scheme = "Bearer"
-    });
-    c.AddSecurityRequirement(new()
-    {
-        {
-            new()
-            {
-                Reference = new()
-                {
-                    Type = Microsoft.OpenApi.Models.ReferenceType.SecurityScheme,
-                    Id = "Bearer"
-                }
-            },
-            Array.Empty<string>()
-        }
-    });
-});
+builder.Services.AddOpenApi();
 
 // Configure JWT authentication. Required settings throw at startup; there are no fallback values.
 var jwtSettings = builder.Configuration.GetSection("JwtSettings");
@@ -142,20 +117,16 @@ builder.Services.AddMarten(opts =>
 // Configure Wolverine
 builder.Host.UseWolverine();
 
-// Configure FluentValidation
-builder.Services.AddValidatorsFromAssemblyContaining<CreatePostRequestValidator>();
-
 var app = builder.Build();
 
 // Configure middleware pipeline
 if (app.Environment.IsDevelopment())
 {
-    app.UseSwagger();
-    app.UseSwaggerUI();
+    app.MapOpenApi();
 }
 
+app.UseAuthentication();   // identifies the caller, so the limiter can partition by it
 app.UseRateLimiter();
-app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
 
@@ -273,54 +244,37 @@ public record PagedResult<T>(
     int PageSize,
     int TotalPages);
 
-public record CreatePostRequest(
-    string Title,
-    string Content,
-    List<string>? Tags);
+public sealed record CreatePostRequest : IValidatableObject
+{
+    [Required, MaxLength(200)]
+    public string Title { get; init; } = string.Empty;
 
-public record UpdatePostRequest(
-    string Title,
-    string Content,
-    List<string>? Tags);
+    [Required, MinLength(10)]
+    public string Content { get; init; } = string.Empty;
+
+    public List<string>? Tags { get; init; }
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        if (Tags?.Any(tag => tag.Length > 50) == true)
+            yield return new ValidationResult("Each tag cannot exceed 50 characters", new[] { nameof(Tags) });
+    }
+}
+
+public sealed record UpdatePostRequest
+{
+    [Required, MaxLength(200)]
+    public string Title { get; init; } = string.Empty;
+
+    [Required, MinLength(10)]
+    public string Content { get; init; } = string.Empty;
+
+    public List<string>? Tags { get; init; }
+}
 
 public record LoginRequest(string Email, string Password);
 
 public record LoginResponse(string Token, string Email, string Name);
-
-// ============================================================================
-// REQUEST VALIDATORS
-// ============================================================================
-
-public class CreatePostRequestValidator : AbstractValidator<CreatePostRequest>
-{
-    public CreatePostRequestValidator()
-    {
-        RuleFor(x => x.Title)
-            .NotEmpty().WithMessage("Title is required")
-            .MaximumLength(200).WithMessage("Title cannot exceed 200 characters");
-
-        RuleFor(x => x.Content)
-            .NotEmpty().WithMessage("Content is required")
-            .MinimumLength(10).WithMessage("Content must be at least 10 characters");
-
-        RuleForEach(x => x.Tags)
-            .MaximumLength(50).WithMessage("Each tag cannot exceed 50 characters");
-    }
-}
-
-public class UpdatePostRequestValidator : AbstractValidator<UpdatePostRequest>
-{
-    public UpdatePostRequestValidator()
-    {
-        RuleFor(x => x.Title)
-            .NotEmpty().WithMessage("Title is required")
-            .MaximumLength(200).WithMessage("Title cannot exceed 200 characters");
-
-        RuleFor(x => x.Content)
-            .NotEmpty().WithMessage("Content is required")
-            .MinimumLength(10).WithMessage("Content must be at least 10 characters");
-    }
-}
 
 // ============================================================================
 // COMMAND HANDLERS
@@ -452,8 +406,12 @@ public class GetPostsHandler
 
     public async Task<PagedResult<PostResponse>> Handle(GetPostsQuery query)
     {
+        // Bound the page so one anonymous request cannot pull the whole collection
+        var page = Math.Max(query.Page, 1);
+        var pageSize = Math.Clamp(query.PageSize, 1, 100);
+
         _logger.LogInformation("Retrieving posts - Page: {Page}, PageSize: {PageSize}",
-            query.Page, query.PageSize);
+            page, pageSize);
 
         var queryable = _session.Query<Post>();
 
@@ -471,17 +429,17 @@ public class GetPostsHandler
         // Apply pagination and ordering
         var posts = await queryable
             .OrderByDescending(x => x.CreatedAt)
-            .Skip((query.Page - 1) * query.PageSize)
-            .Take(query.PageSize)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
             .ToListAsync();
 
         var responses = posts.Select(p => new PostResponse(
             p.Id, p.Title, p.Content, p.AuthorId, p.AuthorName,
             p.IsPublished, p.CreatedAt, p.UpdatedAt, p.PublishedAt, p.Tags)).ToList();
 
-        var totalPages = (int)Math.Ceiling(totalCount / (double)query.PageSize);
+        var totalPages = (int)Math.Ceiling(totalCount / (double)pageSize);
 
-        return new PagedResult<PostResponse>(responses, totalCount, query.Page, query.PageSize, totalPages);
+        return new PagedResult<PostResponse>(responses, totalCount, page, pageSize, totalPages);
     }
 }
 
@@ -573,7 +531,12 @@ public class PostsController : ControllerBase
     public async Task<ActionResult<PagedResult<PostResponse>>> GetAll(
         [FromQuery] GetPostsQuery query)
     {
-        var result = await _messageBus.InvokeAsync<PagedResult<PostResponse>>(query);
+        // Anonymous callers see published posts only; drafts need an authenticated request
+        var scoped = User.Identity?.IsAuthenticated == true
+            ? query
+            : query with { PublishedOnly = true };
+
+        var result = await _messageBus.InvokeAsync<PagedResult<PostResponse>>(scoped);
         return Ok(result);
     }
 
@@ -585,7 +548,9 @@ public class PostsController : ControllerBase
         var query = new GetPostByIdQuery(id);
         var result = await _messageBus.InvokeAsync<PostResponse?>(query);
 
-        if (result == null) return NotFound();
+        // Drafts are not disclosed to anonymous callers
+        if (result == null || (!result.IsPublished && User.Identity?.IsAuthenticated != true))
+            return NotFound();
         return Ok(result);
     }
 

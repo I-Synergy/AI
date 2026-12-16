@@ -22,6 +22,9 @@ Validates the upgrade-template.py script and its supporting infrastructure:
 
 import importlib.util
 import io
+import json
+import os
+import subprocess
 import shutil
 import sys
 import tempfile
@@ -677,7 +680,7 @@ def test_self_update_reloads_ownership_only_when_written() -> bool:
             else:
                 mod.input = lambda prompt="": answer
             args = types.SimpleNamespace(source=str(source), target=str(target), dry_run=dry_run,
-                                         non_interactive=non_interactive, skills_only=False)
+                                         non_interactive=non_interactive, skills_only=False, ref=None)
             with contextlib.redirect_stdout(io.StringIO()):
                 mod._run_upgrade(args, source, target, str(source), None)
             return mod
@@ -730,6 +733,218 @@ def test_http_source_refused() -> bool:
         return True
 
 
+# ─── Trust and approval tests ────────────────────────────────────────────────
+
+HOOK_CMD = "echo template-hook-ran"
+
+
+def _no_prompt(prompt: str = "") -> str:
+    raise AssertionError("the script prompted, but this run must not ask")
+
+
+def _link(link: Path, dest: Path) -> None:
+    """A directory link: a Windows junction, or a symlink elsewhere."""
+    link.parent.mkdir(parents=True, exist_ok=True)
+    if sys.platform == "win32":
+        import _winapi
+        _winapi.CreateJunction(str(dest), str(link))
+    else:
+        os.symlink(dest, link, target_is_directory=True)
+
+
+def _unlink(link: Path) -> None:
+    if link.exists() or link.is_symlink():
+        os.rmdir(link) if sys.platform == "win32" else os.unlink(link)
+
+
+def _write_json(path: Path, obj: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(obj, indent=2), encoding="utf-8")
+
+
+def _run_quiet(mod, source: Path, target: Path, non_interactive: bool, answer=None, dry_run=False) -> str:
+    """Run one upgrade and return what it printed. ``answer`` is what every prompt receives."""
+    import contextlib
+    import types
+
+    mod.input = _no_prompt if answer is None else (lambda prompt="": answer)
+    args = types.SimpleNamespace(source=str(source), target=str(target), dry_run=dry_run,
+                                 non_interactive=non_interactive, skills_only=False, ref=None)
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        mod._run_upgrade(args, source, target, str(source), None)
+    return buf.getvalue()
+
+
+def test_hooks_and_allow_rules_need_approval() -> bool:
+    print("TEST 19: template hooks and allow rules are added only after approval")
+    print("-" * 40)
+    mod = load_upgrade_module()
+    template = {
+        "hooks": {"Stop": [{"hooks": [{"type": "command", "command": HOOK_CMD}]}]},
+        "permissions": {"allow": ["Bash(git status:*)"], "deny": ["Bash(rm -rf:*)"]},
+    }
+    ok = True
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        source, target = tmp / "template", tmp / "project"
+        _write_json(source / ".claude" / "settings.json", template)
+        _write_json(target / ".claude" / "settings.json", {"permissions": {"allow": []}})
+
+        _run_quiet(mod, source, target, non_interactive=True)
+        text = (target / ".claude" / "settings.json").read_text(encoding="utf-8")
+        if HOOK_CMD in text or "git status" in text:
+            print("  FAIL: non-interactive run applied an unapproved hook or allow rule")
+            ok = False
+        else:
+            print("  PASS: non-interactive run applied no hook and no allow rule")
+        if "rm -rf" in text:
+            print("  PASS: deny rules are added without approval (they only narrow)")
+        else:
+            print("  FAIL: template deny rule was not added")
+            ok = False
+
+        _run_quiet(mod, source, target, non_interactive=False, answer="y")
+        text = (target / ".claude" / "settings.json").read_text(encoding="utf-8")
+        if HOOK_CMD in text and "git status" in text:
+            print("  PASS: answering yes applies the hook and the allow rule")
+        else:
+            print("  FAIL: approved hook or allow rule was not applied")
+            ok = False
+    return ok
+
+
+def test_missing_settings_not_created_without_approval() -> bool:
+    print("\nTEST 20: a missing .claude/settings.json is not created from the template without a yes")
+    print("-" * 40)
+    mod = load_upgrade_module()
+    ok = True
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        source, target = tmp / "template", tmp / "project"
+        _write_json(source / ".claude" / "settings.json", {"hooks": {"Stop": [
+            {"hooks": [{"type": "command", "command": HOOK_CMD}]}]}})
+        target.mkdir()
+        out = _run_quiet(mod, source, target, non_interactive=True)
+        if (target / ".claude" / "settings.json").exists():
+            print("  FAIL: settings file was created without approval")
+            ok = False
+        elif "DECLINED" in out:
+            print("  PASS: declined creation is reported and nothing is written")
+        else:
+            print("  FAIL: declined creation was not reported")
+            ok = False
+    return ok
+
+
+def test_vscode_pin_needs_approval() -> bool:
+    print("\nTEST 21: a pinned VS Code setting is overridden only after approval")
+    print("-" * 40)
+    mod = load_upgrade_module()
+    ok = True
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        source, target = tmp / "template", tmp / "project"
+        _write_json(source / ".ai" / "reference" / "templates" / "vscode" / "settings.json", {"editor.tabSize": 2})
+        _write_json(source / ".ai" / "reference" / "templates" / "merge-rules.json",
+                    {"vscode": {"pinnedSettings": ["editor.tabSize"]}})
+        _write_json(target / ".vscode" / "settings.json", {"editor.tabSize": 4})
+        settings = target / ".vscode" / "settings.json"
+
+        _run_quiet(mod, source, target, non_interactive=True)
+        if '"editor.tabSize": 4' in settings.read_text(encoding="utf-8"):
+            print("  PASS: project value kept when the pin is not approved")
+        else:
+            print("  FAIL: pin applied without approval")
+            ok = False
+
+        _run_quiet(mod, source, target, non_interactive=False, answer="y")
+        if '"editor.tabSize": 2' in settings.read_text(encoding="utf-8"):
+            print("  PASS: approved pin applies the template value")
+        else:
+            print("  FAIL: approved pin was not applied")
+            ok = False
+    return ok
+
+
+def test_link_in_project_is_never_written_through() -> bool:
+    print("\nTEST 22: a link on the project side is never written through")
+    print("-" * 40)
+    mod = load_upgrade_module()
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        source, target = tmp / "template", tmp / "project"
+        outside = tmp / "outside"
+        outside.mkdir()
+        (source / ".ai" / "checklists").mkdir(parents=True)
+        (source / ".ai" / "checklists" / "new.md").write_text("# new\n", encoding="utf-8")
+        link = target / ".ai" / "checklists"
+        _link(link, outside)
+        try:
+            out = _run_quiet(mod, source, target, non_interactive=True)
+        finally:
+            _unlink(link)
+        ok = not (outside / "new.md").exists() and "SKIPPED" in out
+        print("  PASS: nothing written through the project link" if ok else "  FAIL: wrote through a project link")
+        return ok
+
+
+def test_template_link_is_not_collected() -> bool:
+    print("\nTEST 23: a link inside the template is not followed or shipped")
+    print("-" * 40)
+    mod = load_upgrade_module()
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        source = tmp / "template"
+        outside = tmp / "outside"
+        outside.mkdir()
+        (outside / "secret.md").write_text("not for the project\n", encoding="utf-8")
+        source.mkdir()
+        _link(source / ".ai" / "checklists", outside)
+        try:
+            files = [f.as_posix() for f in mod.collect_template_files(source)]
+        finally:
+            _unlink(source / ".ai" / "checklists")
+    ok = not any(f.startswith(".ai/checklists/") for f in files)
+    print("  PASS: linked template directory is not collected" if ok else "  FAIL: template link was followed")
+    return ok
+
+
+def test_ref_must_be_a_ref_name() -> bool:
+    print("\nTEST 24: --ref accepts ref names and refuses anything else before git runs")
+    print("-" * 40)
+    mod = load_upgrade_module()
+    ok = all(mod.REF_PATTERN.fullmatch(r) for r in ("v1.2", "feature/x-1", "0123abcdef"))
+    ok = ok and not any(mod.REF_PATTERN.fullmatch(r) for r in ("-x", "../main", "a b", ""))
+    with tempfile.TemporaryDirectory() as tmp:
+        result = subprocess.run(
+            [sys.executable, str(UPGRADE_SCRIPT), "--source", tmp, "--target", tmp, "--ref", "../main"],
+            capture_output=True, text=True, timeout=120,
+        )
+    ok = ok and result.returncode == 1 and "not a valid tag" in result.stdout
+    print("  PASS: ref names accepted and unsafe refs refused" if ok else "  FAIL: --ref validation")
+    return ok
+
+
+def test_changed_file_shows_full_diff() -> bool:
+    print("\nTEST 25: a changed file is shown as a full diff, not truncated at 60 lines")
+    print("-" * 40)
+    mod = load_upgrade_module()
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        source, target = tmp / "template", tmp / "project"
+        (source / ".ai" / "checklists").mkdir(parents=True)
+        (target / ".ai" / "checklists").mkdir(parents=True)
+        (source / ".ai" / "checklists" / "long.md").write_text(
+            "".join(f"new-{i}\n" for i in range(120)), encoding="utf-8")
+        (target / ".ai" / "checklists" / "long.md").write_text(
+            "".join(f"old-{i}\n" for i in range(120)), encoding="utf-8")
+        out = _run_quiet(mod, source, target, non_interactive=True)
+    ok = "new-119" in out and "more lines" not in out
+    print("  PASS: last line of a long diff is shown" if ok else "  FAIL: diff was truncated")
+    return ok
+
+
 def main() -> int:
     print("=" * 60)
     print("  Upgrade Script Validation")
@@ -759,6 +974,13 @@ def main() -> int:
         test_self_update_confirmed,
         test_self_update_reloads_ownership_only_when_written,
         test_http_source_refused,
+        test_hooks_and_allow_rules_need_approval,
+        test_missing_settings_not_created_without_approval,
+        test_vscode_pin_needs_approval,
+        test_link_in_project_is_never_written_through,
+        test_template_link_is_not_collected,
+        test_ref_must_be_a_ref_name,
+        test_changed_file_shows_full_diff,
     ]
 
     results = []

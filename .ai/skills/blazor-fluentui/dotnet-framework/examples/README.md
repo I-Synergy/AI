@@ -12,7 +12,7 @@ A production-ready RESTful API for a blog platform demonstrating:
 - Wolverine command/query handlers
 - MartenDB document storage
 - JWT authentication and authorization
-- Request validation with FluentValidation
+- Request validation with Data Annotations and IValidatableObject
 - API versioning and documentation
 - Error handling and logging
 
@@ -86,7 +86,7 @@ cd BlogApi
 ```bash
 # ASP.NET Core packages
 dotnet add package Microsoft.AspNetCore.Authentication.JwtBearer
-dotnet add package Swashbuckle.AspNetCore
+dotnet add package Microsoft.AspNetCore.OpenApi
 
 # Wolverine
 dotnet add package Wolverine
@@ -95,9 +95,6 @@ dotnet add package Wolverine.Http
 # MartenDB
 dotnet add package Marten
 dotnet add package Marten.AspNetCore
-
-# Validation
-dotnet add package FluentValidation.AspNetCore
 
 # Testing (optional)
 dotnet add package MSTest
@@ -363,7 +360,7 @@ public class PostsControllerIntegrationTests
 ## Best Practices Demonstrated
 
 1. **Separation of Concerns**: Clear boundaries between controllers, handlers, and domain logic
-2. **Validation**: Request validation with FluentValidation or data annotations
+2. **Validation**: Request validation with Data Annotations and IValidatableObject
 3. **Error Handling**: Consistent error responses and logging
 4. **Security**: JWT authentication, authorization policies, input sanitization
 5. **Performance**: Pagination, async/await, efficient queries

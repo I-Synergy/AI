@@ -12,7 +12,7 @@ Your goal is to create a new implementation plan file for the purpose the user g
 
 ## Execution Context
 
-This prompt is designed for AI-to-AI communication and automated processing. All instructions must be interpreted literally and executed systematically without human interpretation or clarification.
+This prompt is designed for AI-to-AI communication and automated processing. Read every instruction literally. Ask the user when the purpose, scope or target file is unclear: a plan is an approval artefact, so guessing is not allowed.
 
 ## Core Requirements
 
@@ -44,11 +44,15 @@ Plans must consist of discrete, atomic phases containing executable tasks. Each 
 
 ## Output File Specifications
 
-- Save implementation plan files in `/plan/` directory
-- Use naming convention: `[purpose]-[component]-[version].md`
-- Purpose prefixes: `upgrade|refactor|feature|data|infrastructure|process|architecture|design`
-- Example: `upgrade-system-command-4.md`, `feature-auth-module-1.md`
+- Save the plan in the project's `.ai/plans/` folder, never `/plan/`, `docs/plans/` or any path under `~/`.
+- Name the file `.ai/plans/{task-slug}.md`. The slug is lowercase `a-z`, `0-9` and hyphens, and may start with a purpose word: `upgrade|refactor|feature|data|infrastructure|process|architecture|design`.
+- Example: `.ai/plans/feature-auth-module.md`
+- Never overwrite an existing plan. If the name is taken, ask for another slug.
 - File must be valid Markdown with proper front matter structure
+
+## Approval Gate
+
+Write the plan file, show its path and a summary of its phases, then stop and wait for the user's approval. Do not start implementation, edit source files or create progress files until the user approves the plan. An unapproved plan is a draft, and its status stays `Planned`.
 
 ## Mandatory Template Structure
 

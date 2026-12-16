@@ -55,7 +55,7 @@ Run these as well when the target contains .NET code. The search terms are start
 | MAUI and desktop | `Preferences`, `SecureStorage`, keys in `appsettings*.json` | Extract secrets or tokens from the installed app |
 | Tokens and cookies | `TokenValidationParameters`, `ValidateIssuer`, `ValidateAudience`, `ValidateLifetime`, `CookieOptions` | Replay expired or foreign tokens, read or forge cookies |
 | Cryptography | `MD5`, `SHA1`, `new Random`, `CipherMode.ECB` | Predict or forge tokens, hashes or ciphertext |
-| Hosting | `UseDeveloperExceptionPage`, `AllowAnyOrigin`, `UseHttpsRedirection`, `AddRateLimiter`, `AddDataProtection` | Leak stack traces, cross-origin calls, brute force, unprotected key storage |
+| Hosting | `UseDeveloperExceptionPage`, `AllowAnyOrigin`, `UseHttpsRedirection`, `AddRateLimiter`, `AddDataProtection`, `MapOpenApi`, `WithExternalHttpEndpoints`, `AllowAnonymous`, `Security:AllowAnonymous`, `Migrate`, `InitializeAsync` | Leak stack traces, cross-origin calls, brute force, unprotected key storage. Check the scaffold defaults (rule 23): a limiter registered but no route carrying `RateLimits.Api`; OpenAPI or DDL outside Development; external endpoints in the AppHost; the startup guard missing or the anonymous switch set in a shipped configuration file |
 | Dependencies | `dotnet list package --vulnerable --include-transitive`, `NuGetAudit` settings, suppressed `NU190x` warnings | Exploit a known CVE that the code can reach |
 
 ## AI setup checks

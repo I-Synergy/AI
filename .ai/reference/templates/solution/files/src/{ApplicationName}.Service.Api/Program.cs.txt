@@ -1,12 +1,10 @@
 using System.Reflection;
-using System.Threading.RateLimiting;
 using Asp.Versioning;
 using ISynergy.Framework.AspNetCore.Extensions;
 using ISynergy.Framework.Core.Services;
 using ISynergy.Framework.OpenTelemetry.ApplicationInsights.Extensions;
 using ISynergy.Framework.OpenTelemetry.Extensions;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
-using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.OpenApi;
@@ -106,17 +104,16 @@ builder.Services.AddHealthChecks()
     .AddCheck("self", () => HealthCheckResult.Healthy(), ["live"])
     .AddCheck<DatabaseHealthCheck>("database", tags: ["db"], timeout: DatabaseHealthCheck.Timeout);
 
+// ===== AUTHENTICATION AND AUTHORIZATION =====
+// No authentication scheme is registered. The services are registered so that the middleware order below stays
+// fixed when a scheme is added. The deployment sets the default authorization policy; the startup guard further
+// down refuses to start outside Development without one (or without Security:AllowAnonymous=true).
+builder.Services.AddAuthentication();
+builder.Services.AddAuthorization();
+
 // ===== RATE LIMITING =====
-builder.Services.AddRateLimiter(options =>
-{
-    options.AddFixedWindowLimiter(RateLimits.Api, config =>
-    {
-        config.PermitLimit = 1000;
-        config.Window = TimeSpan.FromMinutes(1);
-        config.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
-        config.QueueLimit = 0;
-    });
-});
+// The named "api" policy is attached to every endpoint group. Each caller has its own window (see RateLimitingExtensions).
+builder.Services.AddApiRateLimiting();
 
 // ===== RESPONSE COMPRESSION (opt-in, off) =====
 // Compression is not registered by default. Enabling it on a response that combines a secret with
@@ -328,8 +325,16 @@ builder.Services.ConfigureHttpJsonOptions(options =>
 // ===== PIPELINE =====
 var app = builder.Build();
 
+// Refuses to start outside Development unless a default authorization policy is configured or
+// Security:AllowAnonymous is true. It runs before the pipeline is configured and before any database work.
+app.EnsureSecureStartup();
+
 app.UseExceptionHandler();
-app.MapOpenApi();
+
+// The OpenAPI document is served in Development only. The Debug build writes it with the Development environment
+// (OpenApiGenerationEnvironment in the project file), so Kiota regeneration is not affected.
+if (app.Environment.IsDevelopment())
+    app.MapOpenApi();
 
 // HSTS is sent only outside Development. The HTTPS redirect applies in every environment.
 if (!app.Environment.IsDevelopment())
@@ -337,9 +342,9 @@ if (!app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 
-app.UseRateLimiter();
-
 // ===== HEALTH PROBES =====
+// The probes run before authentication, rate limiting and authorization, so a default authorization policy can
+// never make a probe fail. The health middleware answers its own paths and returns before the pipeline continues.
 // /health is liveness: only the "live" check runs, so the answer does no I/O.
 // /health/ready is readiness: the "live" and "db" checks run, so a database outage fails this path.
 app.UseHealthChecks("/health", new HealthCheckOptions
@@ -352,14 +357,21 @@ app.UseHealthChecks("/health/ready", new HealthCheckOptions
     Predicate = static registration => registration.Tags.Contains("live") || registration.Tags.Contains("db")
 });
 
+// Order is fixed: authentication identifies the caller, the rate limiter partitions by that identity, and
+// authorization decides. Reordering these breaks per-caller limits or lets unauthenticated calls past the policy.
+app.UseAuthentication();
+app.UseRateLimiter();
+app.UseAuthorization();
+
 // Root probe for hosting platforms that request "/" by default. It is kept out of the OpenAPI document.
-app.MapGet("/", () => TypedResults.Ok()).ExcludeFromDescription();
+app.MapGet("/", () => TypedResults.Ok()).ExcludeFromDescription().AllowAnonymous();
 
 app.Map{Entities}Endpoints();
 
-// Skip database initialization when the app is hosted by the OpenAPI document generator, which must not
-// require a reachable database.
-if (!IsOpenApiDocumentGeneration())
+// The schema is brought up to date at startup in Development only. Other environments apply migrations in a
+// deployment step that runs under a schema-owner identity (see the Data project readme); this API never runs DDL
+// there. Document generation is skipped as well, because it must not require a reachable database.
+if (app.Environment.IsDevelopment() && !IsOpenApiDocumentGeneration())
     await DatabaseInitializer.InitializeAsync(app.Services);
 
 app.Run();

@@ -976,6 +976,8 @@ public sealed class {Entity}Service : I{Entity}Service
 
 ```csharp
 // ✅ CORRECT - Idempotent service operations
+using System.Security.Claims;
+
 namespace {ApplicationName}.Services;
 
 public sealed class {Entity}Service : I{Entity}Service
@@ -985,15 +987,22 @@ public sealed class {Entity}Service : I{Entity}Service
     private readonly ILogger<{Entity}Service> _logger;
 
     public async Task<Create{Entity}Response> Create{Entity}Async(
+        ClaimsPrincipal caller,
         Create{Entity}Request request,
         CancellationToken ct = default)
     {
-        // Use idempotency key to prevent duplicate creation
+        // The identity comes from the authenticated caller, never from the request body.
+        var callerId = caller.FindFirstValue(ClaimTypes.NameIdentifier)
+            ?? throw new UnauthorizedAccessException("The caller has no identity.");
+
+        // Use idempotency key to prevent duplicate creation. The key is scoped to the caller, so two callers
+        // sending the same key never receive each other's cached response.
         var idempotencyKey = request.IdempotencyKey ??
             throw new ArgumentException("Idempotency key required");
+        var cacheKey = $"idempotency:{callerId}:{idempotencyKey}";
 
         // Check if already processed
-        var cached = await _cache.GetStringAsync($"idempotency:{idempotencyKey}", ct);
+        var cached = await _cache.GetStringAsync(cacheKey, ct);
         if (cached is not null)
         {
             _logger.LogInformation(
@@ -1018,7 +1027,7 @@ public sealed class {Entity}Service : I{Entity}Service
 
         // Cache response for idempotency
         await _cache.SetStringAsync(
-            $"idempotency:{idempotencyKey}",
+            cacheKey,
             JsonSerializer.Serialize(response),
             new DistributedCacheEntryOptions
             {
@@ -1105,7 +1114,8 @@ public sealed class {Entity}CreationSaga : ISaga
             // Compensating transactions (rollback)
             await CompensateAsync({entity}Id, {childEntity}Ids, ct);
 
-            return SagaResult.Failed(ex.Message);
+            // The exception text stays in the log; the caller receives only the fixed outcome.
+            return SagaResult.Failed("The saga was compensated and did not complete.");
         }
     }
 

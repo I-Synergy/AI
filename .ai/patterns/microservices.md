@@ -188,14 +188,17 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddReverseProxy()
     .LoadFromConfig(builder.Configuration.GetSection("ReverseProxy"));
 
-// Add authentication
+// Gateway example. The scaffold registers no scheme (critical rule 23); a deployment that adds one also
+// sets a default authorization policy, or the startup guard refuses to start outside Development.
 builder.Services.AddAuthentication("Bearer")
     .AddJwtBearer("Bearer", options =>
     {
         options.Authority = builder.Configuration["Auth:Authority"];
         options.TokenValidationParameters = new TokenValidationParameters
         {
-            ValidateAudience = false
+            ValidateAudience = true,
+            ValidAudience = builder.Configuration["Auth:Audience"]
+                ?? throw new InvalidOperationException("Auth:Audience must be configured.")
         };
     });
 
@@ -207,8 +210,8 @@ var app = builder.Build();
 app.UseAuthentication();
 app.UseAuthorization();
 
-// YARP reverse proxy middleware
-app.MapReverseProxy();
+// Every proxied route requires an authenticated caller. Each downstream service also authorizes the request itself.
+app.MapReverseProxy().RequireAuthorization();
 
 app.Run();
 ```
@@ -275,6 +278,8 @@ app.Run();
 ```csharp
 // File: {ApplicationName}.Gateway/Services/DashboardAggregationService.cs
 
+using System.Net.Http.Headers;
+
 namespace {ApplicationName}.Gateway.Services;
 
 /// <summary>
@@ -293,13 +298,17 @@ public sealed class DashboardAggregationService
         _logger = logger;
     }
 
+    /// <remarks>
+    /// The caller's bearer token is forwarded unchanged. The downstream services take the owner from the token's
+    /// claims, so the aggregator never accepts a user identifier from the caller (no <c>userId</c> query parameter).
+    /// </remarks>
     public async Task<DashboardResponse> GetDashboardDataAsync(
-        Guid userId,
+        string accessToken,
         CancellationToken cancellationToken = default)
     {
         // Call multiple services in parallel
-        var {entity}Task = Get{Entities}Async(userId, cancellationToken);
-        var {childEntity}Task = Get{ChildEntities}Async(userId, cancellationToken);
+        var {entity}Task = Get{Entities}Async(accessToken, cancellationToken);
+        var {childEntity}Task = Get{ChildEntities}Async(accessToken, cancellationToken);
 
         await Task.WhenAll({entity}Task, {childEntity}Task);
 
@@ -311,12 +320,13 @@ public sealed class DashboardAggregationService
     }
 
     private async Task<List<{Entity}Summary>> Get{Entities}Async(
-        Guid userId,
+        string accessToken,
         CancellationToken cancellationToken)
     {
-        var response = await _httpClient.GetAsync(
-            $"http://{entity}-service/api/{entities}?userId={userId}",
-            cancellationToken);
+        using var request = new HttpRequestMessage(HttpMethod.Get, "http://{entity}-service/api/{entities}");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+
+        var response = await _httpClient.SendAsync(request, cancellationToken);
 
         response.EnsureSuccessStatusCode();
 
@@ -325,12 +335,13 @@ public sealed class DashboardAggregationService
     }
 
     private async Task<List<{ChildEntity}Summary>> Get{ChildEntities}Async(
-        Guid userId,
+        string accessToken,
         CancellationToken cancellationToken)
     {
-        var response = await _httpClient.GetAsync(
-            $"http://{childEntity}-service/api/{childEntities}?userId={userId}",
-            cancellationToken);
+        using var request = new HttpRequestMessage(HttpMethod.Get, "http://{childEntity}-service/api/{childEntities}");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+
+        var response = await _httpClient.SendAsync(request, cancellationToken);
 
         response.EnsureSuccessStatusCode();
 
@@ -1101,10 +1112,12 @@ public sealed class CorrelationIdMiddleware
 
     public async Task InvokeAsync(HttpContext context)
     {
-        var correlationId = context.Request.Headers[CorrelationIdHeader].FirstOrDefault()
-            ?? Guid.NewGuid().ToString();
+        // Accept a caller's value only when it is a short plain token. Anything else is replaced, so a caller
+        // cannot inject log separators or oversized text into the logs or the response.
+        var incoming = context.Request.Headers[CorrelationIdHeader].FirstOrDefault();
+        var correlationId = IsValidCorrelationId(incoming) ? incoming! : Guid.NewGuid().ToString("N");
 
-        context.Response.Headers.Add(CorrelationIdHeader, correlationId);
+        context.Response.Headers[CorrelationIdHeader] = correlationId;
 
         using (context.RequestServices.GetRequiredService<ILogger<CorrelationIdMiddleware>>()
             .BeginScope(new Dictionary<string, object> { ["CorrelationId"] = correlationId }))
@@ -1112,6 +1125,14 @@ public sealed class CorrelationIdMiddleware
             await _next(context);
         }
     }
+
+    /// <summary>
+    /// Accepts up to 64 ASCII letters, digits, hyphens or underscores.
+    /// </summary>
+    private static bool IsValidCorrelationId(string? value) =>
+        !string.IsNullOrEmpty(value)
+        && value.Length <= 64
+        && value.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_');
 }
 ```
 
@@ -1177,6 +1198,8 @@ builder.Build().Run();
 
 ```yaml
 # File: docker-compose.yml
+# LOCAL DEVELOPMENT ONLY. This is not a production deployment.
+# Published ports bind to 127.0.0.1. Passwords come from an untracked .env file; never commit it.
 
 version: '3.8'
 
@@ -1186,11 +1209,11 @@ services:
       context: ./src/{ApplicationName}.{Entity}.Service
       dockerfile: Dockerfile
     ports:
-      - "8081:8080"
+      - "127.0.0.1:8081:8080"
     environment:
-      - ConnectionStrings__DefaultConnection=Host=postgres;Database={Entity}Db;Username=postgres;Password=postgres
+      - ConnectionStrings__DefaultConnection=Host=postgres;Database={Entity}Db;Username=postgres;Password=${POSTGRES_PASSWORD}
       - RabbitMQ__Host=rabbitmq
-      - Redis__ConnectionString=redis:6379
+      - Redis__ConnectionString=redis:6379,password=${REDIS_PASSWORD}
     depends_on:
       - postgres
       - rabbitmq
@@ -1201,11 +1224,11 @@ services:
       context: ./src/{ApplicationName}.{ChildEntity}.Service
       dockerfile: Dockerfile
     ports:
-      - "8082:8080"
+      - "127.0.0.1:8082:8080"
     environment:
-      - ConnectionStrings__DefaultConnection=Host=postgres;Database={ChildEntity}Db;Username=postgres;Password=postgres
+      - ConnectionStrings__DefaultConnection=Host=postgres;Database={ChildEntity}Db;Username=postgres;Password=${POSTGRES_PASSWORD}
       - RabbitMQ__Host=rabbitmq
-      - Redis__ConnectionString=redis:6379
+      - Redis__ConnectionString=redis:6379,password=${REDIS_PASSWORD}
       - Services__{Entity}Service__Url=http://{entity}-service:8080
     depends_on:
       - postgres
@@ -1218,11 +1241,11 @@ services:
       context: ./src/{ApplicationName}.Reporting.Service
       dockerfile: Dockerfile
     ports:
-      - "8083:8080"
+      - "127.0.0.1:8083:8080"
     environment:
-      - ConnectionStrings__DefaultConnection=Host=postgres;Database=ReportingDb;Username=postgres;Password=postgres
+      - ConnectionStrings__DefaultConnection=Host=postgres;Database=ReportingDb;Username=postgres;Password=${POSTGRES_PASSWORD}
       - RabbitMQ__Host=rabbitmq
-      - Redis__ConnectionString=redis:6379
+      - Redis__ConnectionString=redis:6379,password=${REDIS_PASSWORD}
     depends_on:
       - postgres
       - rabbitmq
@@ -1233,7 +1256,7 @@ services:
       context: ./src/{ApplicationName}.Gateway
       dockerfile: Dockerfile
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     environment:
       - Services__{Entity}Service__Url=http://{entity}-service:8080
       - Services__{ChildEntity}Service__Url=http://{childEntity}-service:8080
@@ -1246,26 +1269,27 @@ services:
   postgres:
     image: postgres:16
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     environment:
       - POSTGRES_USER=postgres
-      - POSTGRES_PASSWORD=postgres
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     volumes:
       - postgres-data:/var/lib/postgresql/data
 
   rabbitmq:
     image: rabbitmq:3-management
     ports:
-      - "5672:5672"
-      - "15672:15672"
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
     environment:
-      - RABBITMQ_DEFAULT_USER=admin
-      - RABBITMQ_DEFAULT_PASS=admin
+      - RABBITMQ_DEFAULT_USER=${RABBITMQ_DEFAULT_USER:?Set RABBITMQ_DEFAULT_USER in .env}
+      - RABBITMQ_DEFAULT_PASS=${RABBITMQ_DEFAULT_PASS:?Set RABBITMQ_DEFAULT_PASS in .env}
 
   redis:
     image: redis:7
+    command: redis-server --requirepass ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
 
 volumes:
   postgres-data:
