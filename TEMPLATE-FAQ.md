@@ -1,6 +1,6 @@
 # Template Frequently Asked Questions
 
-This document captures common questions about using the .NET Development Template with Claude Code.
+This document captures common questions about using the I-Synergy AI Development Template with Claude Code.
 
 **Last Updated:** 2026-11-21
 

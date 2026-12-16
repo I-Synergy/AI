@@ -121,6 +121,13 @@
     ]
   },
   {
+    "id": "Microsoft.AspNetCore.Identity.EntityFrameworkCore",
+    "version": "11.0.1",
+    "groups": [
+      "core"
+    ]
+  },
+  {
     "id": "Microsoft.AspNetCore.Mvc.Testing",
     "version": "11.0.0",
     "groups": [
@@ -130,6 +137,13 @@
   {
     "id": "Microsoft.AspNetCore.OpenApi",
     "version": "11.0.0",
+    "groups": [
+      "core"
+    ]
+  },
+  {
+    "id": "Microsoft.Bcl.Cryptography",
+    "version": "11.0.1",
     "groups": [
       "core"
     ]
@@ -179,6 +193,13 @@
   {
     "id": "Microsoft.Extensions.Http",
     "version": "11.0.0",
+    "groups": [
+      "core"
+    ]
+  },
+  {
+    "id": "Microsoft.Extensions.Identity.Core",
+    "version": "11.0.1",
     "groups": [
       "core"
     ]

@@ -6,7 +6,7 @@
 
 ## Runtime & Language
 
-- **.NET SDK:** 11.0.100 (`global.json`: `rollForward: disable`, `allowPrerelease: true`)
+- **.NET SDK:** 11.0.100 (`global.json`: `rollForward: latestPatch`, `allowPrerelease: true`)
 - **Language:** C# 15 (`LangVersion` 15.0 in `Directory.Build.props`)
 - **Target framework:** `net11.0` for every project except the MAUI head, which adds `net11.0-android`, `net11.0-ios`, `net11.0-maccatalyst` and `net11.0-windows10.0.26100.0`. Each one is gated by the host platform.
 - **Nullable Reference Types:** Enabled

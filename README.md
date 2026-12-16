@@ -1,4 +1,4 @@
-# .NET Development Template
+# I-Synergy AI Development Template
 
 [![Harness health](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fgithub.com%2FI-Synergy%2FAI%2Freleases%2Flatest%2Fdownload%2Fharness-score.json&query=%24.score&label=harness&suffix=%2F100&color=blue)](https://github.com/I-Synergy/AI/releases/latest)
 [![Harness grade](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fgithub.com%2FI-Synergy%2FAI%2Freleases%2Flatest%2Fdownload%2Fharness-score.json&query=%24.grade&label=grade&color=blue)](https://github.com/I-Synergy/AI/releases/latest)
@@ -41,7 +41,7 @@ Open the project folder and use the AI Workspace Manager view. The extension kee
 
 ## Overview
 
-A **production-ready .NET project template** that provides comprehensive development patterns, specialized agent skills, and quality assurance tools for building enterprise applications with Clean Architecture, CQRS, and Domain-Driven Design.
+A **production-ready AI development template**, with .NET as its main stack, that provides comprehensive development patterns, specialized agent skills, and quality assurance tools for building enterprise applications with Clean Architecture, CQRS, and Domain-Driven Design.
 
 AI context lives in `.ai/` (the single source of truth shared by Claude Code and GitHub Copilot). Each tool reads the same files through directory junctions — no duplication, no sync lag.
 

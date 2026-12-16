@@ -2,11 +2,11 @@
 
 > **See [README.md](./README.md) for a comprehensive overview, features, and quick start guide.**
 
-This guide provides detailed instructions for using and customizing this .NET project template.
+This guide provides detailed instructions for using and customizing this AI development template, whose main stack is .NET.
 
 ## What Is This Template?
 
-A **generic, modular .NET project template** with:
+A **generic, modular AI development template**, with .NET as its main stack, providing:
 - Clean Architecture + CQRS + DDD patterns
 - Comprehensive development guidelines
 - Code templates for rapid development
@@ -156,7 +156,7 @@ Acme/
 ├── Acme.slnx                       # solution; Solution Items list the root files below
 ├── Directory.Build.props           # company, version stamp, Nullable, LangVersion 15.0
 ├── Directory.Packages.props        # central package versions; NuGet audit as errors
-├── global.json                     # .NET SDK 11.0.100, rollForward disabled
+├── global.json                     # .NET SDK 11.0.100, rollForward latestPatch
 ├── nuget.config                    # nuget.org only
 ├── .config/dotnet-tools.json       # Kiota and dotnet-ef, pinned
 ├── aspire.config.json              # apphost only
@@ -210,7 +210,7 @@ The sample `Item` slice is generated end to end: create, update, delete, get by 
 
 #### Prerequisites
 
-- **.NET 11 SDK.** `global.json` pins `11.0.100` with `rollForward` disabled, so that SDK version must be installed. Prerelease SDKs are allowed.
+- **.NET 11 SDK.** `global.json` pins `11.0.100` with `rollForward: latestPatch`, so that SDK or a later patch of it must be installed. Prerelease SDKs are allowed.
 - **Local tools.** `dotnet tool restore` installs the pinned Kiota CLI (1.38.0) and `dotnet-ef` (11.0.0) from `.config/dotnet-tools.json`.
 - **Docker.** The AppHost runs SQL Server in a container (`mssql/server:2022-latest`). The Postgres test project starts a `postgres:18` container with Testcontainers. Without a container runtime those tests are reported as skipped, never as passed. Set `POSTGRES_TESTS_SKIP` to skip them on purpose. The SQL Server test project does not start a container.
 - **MAUI workloads (only with `maui`).** Which heads build on which host is in [TEMPLATE-FAQ.md Q17](TEMPLATE-FAQ.md#q17-what-maui-heads-build-where).
