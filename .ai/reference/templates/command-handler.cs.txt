@@ -65,7 +65,7 @@ public sealed class Create{Entity}CommandHandler(
         if (rowsAffected == 0)
         {
             logger.LogWarning("Creating the {Entity} wrote no rows");
-            throw new InvalidOperationException("The {entity} could not be created.");
+            throw new DomainRefusalException("The {entity} could not be created.");
         }
 
         logger.LogInformation("Created {Entity} {EntityId}", entity.{Entity}Id);
@@ -218,7 +218,7 @@ public sealed class Delete{Entity}CommandHandler(
         if (rowsAffected == 0)
         {
             logger.LogWarning("Deleting {Entity} {EntityId} wrote no rows", command.{Entity}Id);
-            throw new InvalidOperationException("The {entity} could not be deleted.");
+            throw new DomainRefusalException("The {entity} could not be deleted.");
         }
 
         logger.LogInformation("Deleted {Entity} {EntityId}", command.{Entity}Id);

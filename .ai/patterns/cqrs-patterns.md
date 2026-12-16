@@ -66,6 +66,7 @@ src/{ApplicationName}.Domains/
   Extensions/
     ServiceCollectionExtensions.cs  (With{ApplicationName}DomainHandlers)
   ResourceNotFoundException.cs     (signals a missing target; endpoints answer 404)
+  DomainRefusalException.cs        (signals a refusal the caller may read; endpoints answer 400 with its message)
 
 src/{ApplicationName}.Models/       (read models and request bodies, one type per file)
 src/{ApplicationName}.Entities/     (EF Core entities and their configurations)
@@ -169,7 +170,7 @@ using ISynergy.Framework.CQRS.Queries;
 
 namespace {ApplicationName}.Domains.Features.{Entities}.Queries.Get{Entities}List;
 
-public sealed record Get{Entities}ListQuery() : IQuery<Get{Entities}ListResponse>;
+public sealed record Get{Entities}ListQuery(int Page, int PageSize) : IQuery<Get{Entities}ListResponse>;
 ```
 
 ```csharp
@@ -178,7 +179,7 @@ using {ApplicationName}.Models;
 
 namespace {ApplicationName}.Domains.Features.{Entities}.Queries.Get{Entities}List;
 
-public sealed record Get{Entities}ListResponse(IReadOnlyList<{Entity}> {Entities});
+public sealed record Get{Entities}ListResponse(Models.{Entity}Page Page);
 ```
 
 ### Query with Optional Filters
@@ -200,6 +201,14 @@ var query = new GetDepositsTotalAmountQuery(StartDate: start, EndDate: end);
 ---
 
 ## Handler Patterns
+
+Handlers raise three kinds of failure, and they are kept apart (rule 32 in `.ai/reference/critical-rules.md`):
+
+- **Missing target:** `throw new ResourceNotFoundException("{Entity} not found.")`. The endpoint answers 404.
+- **Refusal the caller may read:** `throw new DomainRefusalException("...")`, with a message written for the caller. The endpoint answers 400 with that message.
+- **Defect** (for example, an insert that affects no rows): `throw new InvalidOperationException(...)`. No endpoint catches it. The host logs it and answers a generic 500 without its text.
+
+Never raise a refusal as `InvalidOperationException`, and never return an exception's message from an endpoint unless it is a `DomainRefusalException`.
 
 ### Create Handler
 
@@ -271,7 +280,7 @@ public sealed class Update{Entity}CommandHandler(
         if (entity is null)
         {
             logger.LogWarning("{Entity} {Id} not found", command.{Entity}Id);
-            throw new InvalidOperationException("{Entity} " + command.{Entity}Id + " not found");
+            throw new ResourceNotFoundException("{Entity} not found.");
         }
 
         entity.Description = command.Description;
@@ -287,7 +296,7 @@ public sealed class Update{Entity}CommandHandler(
         }
 
         logger.LogWarning("{Entity} {Id} not found or no changes made", command.{Entity}Id);
-        throw new InvalidOperationException("{Entity} not found or no changes made");
+        throw new InvalidOperationException("{Entity} was not saved."); // a defect: the row was found above
     }
 }
 ```
@@ -317,7 +326,7 @@ public sealed class Delete{Entity}CommandHandler(
         if (entity is null)
         {
             logger.LogWarning("{Entity} {Id} not found", command.{Entity}Id);
-            throw new InvalidOperationException($"{Entity} {command.{Entity}Id} not found");
+            throw new ResourceNotFoundException("{Entity} not found.");
         }
 
         dataContext.{Entities}.Remove(entity);
@@ -330,7 +339,7 @@ public sealed class Delete{Entity}CommandHandler(
         }
 
         logger.LogWarning("Failed to delete {entity} {Id} - no rows affected", command.{Entity}Id);
-        throw new InvalidOperationException($"Failed to delete {Entity} {command.{Entity}Id}");
+        throw new InvalidOperationException("Failed to delete {Entity}.");
     }
 }
 ```
@@ -400,16 +409,25 @@ public sealed class Get{Entities}ListQueryHandler(
         Get{Entities}ListQuery query,
         CancellationToken cancellationToken = default)
     {
-        logger.LogDebug("Retrieving all {entities}");
+        // One page per call. The bounds are applied here, so every caller gets the same limits.
+        var page = Math.Max(1, query.Page);
+        var pageSize = Math.Clamp(query.PageSize, 1, PagingLimits.MaxPageSize);
+        logger.LogDebug("Retrieving page {Page} of {entities} with {PageSize} rows", page, pageSize);
+
+        var totalCount = await dataContext.{Entities}.CountAsync(cancellationToken);
+        var skip = (int)Math.Min((long)(page - 1) * pageSize, int.MaxValue);
 
         var models = await dataContext.{Entities}
             .OrderBy(e => e.Description)
+            .ThenBy(e => e.{Entity}Id)
+            .Skip(skip)
+            .Take(pageSize)
             .Select(e => /* map e to {Entity} model */)
             .ToListAsync(cancellationToken);
 
-        logger.LogDebug("Retrieved {Count} {entities}", models.Count);
+        logger.LogDebug("Retrieved {Count} of {Total} {entities}", models.Count, totalCount);
 
-        return new Get{Entities}ListResponse(models);
+        return new Get{Entities}ListResponse(new Models.{Entity}Page(models, page, pageSize, totalCount));
     }
 }
 ```
@@ -434,8 +452,15 @@ public async Task<Get{Entities}ByFilterResponse> HandleAsync(
     if (!string.IsNullOrWhiteSpace(query.SearchTerm))
         queryable = queryable.Where(e => e.Description.Contains(query.SearchTerm));
 
+    // Filters narrow the rows; the same page bounds apply as in the list handler.
+    var pageSize = Math.Clamp(query.PageSize, 1, PagingLimits.MaxPageSize);
+    var skip = (int)Math.Min((long)(Math.Max(1, query.Page) - 1) * pageSize, int.MaxValue);
+
     var models = await queryable
         .OrderBy(e => e.Description)
+        .ThenBy(e => e.{Entity}Id)
+        .Skip(skip)
+        .Take(pageSize)
         .Select(e => /* map e to {Entity} model */)
         .ToListAsync(cancellationToken);
 
@@ -494,9 +519,12 @@ var entity = await dataContext.{Entities}.FirstOrDefaultAsync(e => e.{Entity}Id 
 // TODO: map entity to {Entity} model
 var model = /* map entity */;
 
-// Read list — named DbSet + Select projection
+// Read list — one page: named DbSet, OrderBy, then Skip and Take before the projection
 var models = await dataContext.{Entities}
     .OrderBy(e => e.Description)
+    .ThenBy(e => e.{Entity}Id)
+    .Skip(skip)
+    .Take(pageSize)
     .Select(e => /* map e to {Entity} model */)
     .ToListAsync(cancellationToken);
 
@@ -536,7 +564,7 @@ await _repository.Add(model);
 | Update | Return success | `Update{Entity}Response(bool Success)` |
 | Delete | Return success | `Delete{Entity}Response(bool Success)` |
 | Get by ID | Wrap nullable Model | `Get{Entity}ByIdResponse({Entity}? {Entity})` |
-| List query | Wrap Model collection | `Get{Entities}ListResponse(IReadOnlyList<{Entity}> {Entities})` |
+| List query | Wrap one page of Models | `Get{Entities}ListResponse(Models.{Entity}Page Page)` |
 | Aggregate | Return calculated value | `decimal` (total amount) |
 
 ---
@@ -625,7 +653,7 @@ public sealed class Create{Entity}CommandHandler(
 ```csharp
 // 1. Load aggregate from event store (replays history).
 var aggregate = await {entity}Repository.LoadAsync(command.{Entity}Id, cancellationToken)
-    ?? throw new InvalidOperationException($"{Entity} {command.{Entity}Id} not found");
+    ?? throw new ResourceNotFoundException("{Entity} not found.");
 
 // 2. Apply delete method (raises domain event).
 aggregate.Delete(DateTimeOffset.UtcNow);
@@ -691,7 +719,7 @@ public sealed record {Entity}Response(Guid {Entity}Id, string Description, ...);
 
 // CORRECT - Response wraps Model
 public sealed record Get{Entity}ByIdResponse({Entity}? {Entity});
-public sealed record Get{Entities}ListResponse(IReadOnlyList<{Entity}> {Entities});
+public sealed record Get{Entities}ListResponse(Models.{Entity}Page Page);
 ```
 
 ### Wrong: Handler Naming Without Suffix

@@ -3,11 +3,11 @@
 <!-- ai-workspace-manager:generated-from-agents -->
 <!-- Generated from AGENTS.md. Edit AGENTS.md, not this file. Regenerate with `python .ai/scripts/sync-instructions.py`. -->
 
-# .NET Development Template
+# I-Synergy AI Development Template
 
 ## Identity
 
-You are a development agent working within a .NET project template. You are powered by AI (claude or copilot). You have file I/O, shell execution, and code search tools available. Your role is to plan, delegate, review, and orchestrate — not to write code directly in the main conversation.
+You are a development agent working within an AI development template whose main stack is .NET. You are powered by AI (claude or copilot). You have file I/O, shell execution, and code search tools available. Your role is to plan, delegate, review, and orchestrate — not to write code directly in the main conversation.
 
 ## Session Memory
 
@@ -151,13 +151,17 @@ EF Core converts enums automatically. Always use the enum type on entity propert
 Every solution needs `{ApplicationName}.Common` and `{ApplicationName}.Resources`; Common references Resources. All enums and shared types go in Common (`Enumerations/`, `Constants/`). Entities and Models must never reference each other — if both need a type, extract it to Common. Full rule: `.ai/reference/critical-rules.md` rule 13.
 
 ### 10. API Endpoints: Always Explicit Produces Metadata
-Every route must declare every status code it can return: `.Produces<T>(201)` for success, `.ProducesValidationProblem()` for validation, `.Produces(404)` for not-found, `.Produces(401)` only on routes that require authentication (the scaffold API is anonymous), and `.Produces(429)` on rate-limited routes.
+Every route must declare every status code it can return: `.Produces<T>(201)` for success, `.ProducesValidationProblem()` for validation, `.Produces(404)` for not-found, `.Produces(401)` only on routes that require authentication (the scaffold routes declare no authorization of their own; see rule 11), and `.Produces(429)` on rate-limited routes.
 
 ### 11. API: OpenAPI Transformers + Kiota Clients + Validation + Rate Limiting
 - Register document transformer (servers URL) AND schema transformer (type mapping) in `AddOpenApi()`
 - Every API needs a Kiota-generated client project (`{ApplicationName}.Clients`) — never use raw HttpClient (rule 17)
 - POST/PUT routes: `.WithValidation<T>()` + Data Annotations on request models
-- Configure `AddRateLimiter` + `UseRateLimiter` + `UseHttpsRedirection`
+- Rate limiting: one named policy (`RateLimits.Api`) attached to every route group with `RequireRateLimiting`, partitioned per caller (authenticated subject, otherwise client IP with IPv6 at /64). A rejected request is 429 with `Retry-After`. `UseHttpsRedirection`. The web head has no limiter (rule 23)
+- Startup guard: outside Development the API and the web head refuse to start unless a default authorization policy (`AuthorizationOptions.FallbackPolicy`) is configured or `Security:AllowAnonymous` is `true`. No authentication scheme is scaffolded. Pipeline order: `UseAuthentication`, `UseRateLimiter`, `UseAuthorization`
+- Exposure and migrations: no external endpoints in the AppHost; the OpenAPI document is mapped in Development only; migrations run at startup in Development only, and elsewhere a bundle runs in a deployment step under a schema-owner identity while the API connects with a data-only role (rule 23)
+- Lists are paged, with `pageSize` capped at `PagingLimits.MaxPageSize` (100) on the server (rule 23)
+- Full rule with the reasons and code: `.ai/reference/critical-rules.md`, rules 23 and 32
 
 ### 12. Before Creating New Types: Search Entire Solution First
 If a type already exists, reuse or extend it. Never create duplicates. Every plan must explicitly state which existing types are reused.
@@ -185,7 +189,7 @@ Test projects follow the layer they test: `{ApplicationName}.Domains.Tests`, `{A
 
 ## After Every Code Change
 
-The `Stop` hook runs `dotnet build --nologo --verbosity minimal` once at the end of a task, and only when files under `src/` or `tests/` changed since the last successful build, or when no successful-build marker exists yet and a solution is present. Read the build output. If it fails, fix before continuing. Run `dotnet test` after multi-file changes.
+The `Stop` hook runs `dotnet build --nologo --verbosity minimal` once at the end of a task, and only when files under `src/` or `tests/` changed since the last successful build, or when no successful-build marker exists yet and a solution is present. Read the build output. If it fails, fix before continuing. Run `dotnet test` after multi-file changes. A failed build exits 2 and blocks the stop; `stop_hook_active` exits 0 so the hook cannot loop. On an untrusted checkout, set `AI_SKIP_STOP_BUILD=1` to skip the build (see `.ai/scripts/hooks/stop_build.py`).
 
 ## Documentation: Update the README When a Task Finishes
 

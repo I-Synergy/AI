@@ -46,7 +46,7 @@ Hugo supports Tailwind CSS v4 through Hugo Pipes and the Tailwind CLI. This appr
 ### 1. Install Dependencies
 
 ```bash
-npm install -D tailwindcss postcss autoprefixer
+npm install -D tailwindcss@4.3.5 postcss@8.5.35 autoprefixer@10.7.1
 npx tailwindcss init
 ```
 
@@ -206,7 +206,8 @@ module.exports = {
 ```html
 <head>
   <!-- ... existing head content ... -->
-  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3/dist/cdn.min.js"></script>
+  <!-- Pinned version. Add an integrity attribute (SRI) computed from this exact file -->
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.17.6/dist/cdn.min.js"></script>
 </head>
 ```
 
@@ -263,7 +264,7 @@ module.exports = {
 **1. Install plugin:**
 
 ```bash
-npm install -D @tailwindcss/typography
+npm install -D @tailwindcss/typography@0.5.20
 ```
 
 **2. Add to config:**
@@ -292,7 +293,7 @@ module.exports = {
 **1. Install plugin:**
 
 ```bash
-npm install -D @tailwindcss/forms
+npm install -D @tailwindcss/forms@0.5.11
 ```
 
 **2. Add to config:**
@@ -479,7 +480,7 @@ Apply classes in templates, not CSS:
 
 Update all to same version:
 ```bash
-npm install -D tailwindcss@latest postcss@latest autoprefixer@latest
+npm install -D tailwindcss@4.3.5 postcss@8.5.35 autoprefixer@10.7.1
 ```
 
 ---

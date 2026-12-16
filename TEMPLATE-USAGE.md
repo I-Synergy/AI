@@ -2,11 +2,11 @@
 
 > **See [README.md](./README.md) for a comprehensive overview, features, and quick start guide.**
 
-This guide provides detailed instructions for using and customizing this .NET project template.
+This guide provides detailed instructions for using and customizing this AI development template, whose main stack is .NET.
 
 ## What Is This Template?
 
-A **generic, modular .NET project template** with:
+A **generic, modular AI development template**, with .NET as its main stack, providing:
 - Clean Architecture + CQRS + DDD patterns
 - Comprehensive development guidelines
 - Code templates for rapid development
@@ -156,7 +156,7 @@ Acme/
 ├── Acme.slnx                       # solution; Solution Items list the root files below
 ├── Directory.Build.props           # company, version stamp, Nullable, LangVersion 15.0
 ├── Directory.Packages.props        # central package versions; NuGet audit as errors
-├── global.json                     # .NET SDK 11.0.100, rollForward disabled
+├── global.json                     # .NET SDK 11.0.100, rollForward latestPatch
 ├── nuget.config                    # nuget.org only
 ├── .config/dotnet-tools.json       # Kiota and dotnet-ef, pinned
 ├── aspire.config.json              # apphost only
@@ -185,6 +185,15 @@ Acme/
 
 The sample `Item` slice is generated end to end: create, update, delete, get by id and list, with their endpoints, client code, pages and tests.
 
+#### Security defaults
+
+- **No external endpoints.** The AppHost declares none. The API and the web head bind to localhost; a deployment publishes them through its own ingress.
+- **Startup guard.** Outside Development the API and the web head refuse to start unless `AuthorizationOptions.FallbackPolicy` is configured or `Security:AllowAnonymous` is `true`. The scaffold sets neither, so a deployment must choose one. No authentication scheme is registered.
+- **Rate limiting.** Every API route group carries the `RateLimits.Api` policy: 1000 requests per minute per caller (the authenticated subject, otherwise the client IP, IPv6 at /64), `429` with `Retry-After`. The limiter is per process, so replicas each allow the full limit.
+- **OpenAPI and migrations in Development only.** The API maps the document and applies migrations at startup only in Development. A deployment runs a migration bundle under a schema-owner identity; the API connects with a data-only role.
+- **Paged lists.** A list returns one page, `pageSize` defaults to 20 and is capped at 100 (`PagingLimits`).
+- **Refusals.** Callers see only the message of a `DomainRefusalException`. Any other exception is logged and answered as a generic 500.
+
 #### What you create yourself
 
 - **Migrations.** The scaffold ships no `Migrations/` folder. After `dotnet tool restore`, create the first one:
@@ -201,7 +210,7 @@ The sample `Item` slice is generated end to end: create, update, delete, get by 
 
 #### Prerequisites
 
-- **.NET 11 SDK.** `global.json` pins `11.0.100` with `rollForward` disabled, so that SDK version must be installed. Prerelease SDKs are allowed.
+- **.NET 11 SDK.** `global.json` pins `11.0.100` with `rollForward: latestPatch`, so that SDK or a later patch of it must be installed. Prerelease SDKs are allowed.
 - **Local tools.** `dotnet tool restore` installs the pinned Kiota CLI (1.38.0) and `dotnet-ef` (11.0.0) from `.config/dotnet-tools.json`.
 - **Docker.** The AppHost runs SQL Server in a container (`mssql/server:2022-latest`). The Postgres test project starts a `postgres:18` container with Testcontainers. Without a container runtime those tests are reported as skipped, never as passed. Set `POSTGRES_TESTS_SKIP` to skip them on purpose. The SQL Server test project does not start a container.
 - **MAUI workloads (only with `maui`).** Which heads build on which host is in [TEMPLATE-FAQ.md Q17](TEMPLATE-FAQ.md#q17-what-maui-heads-build-where).
@@ -228,7 +237,7 @@ dotnet test
 
 On a machine where MSBuild node reuse exhausts memory, set `MSBUILDDISABLENODEREUSE=1` and pass `-nodeReuse:false` to every build.
 
-The Claude Code `Stop` hook builds a solution only when its `.sln` or `.slnx` file is in the project root. The default output folder is a subfolder, so build a solution rendered there yourself.
+The Claude Code `Stop` hook builds a solution only when its `.sln` or `.slnx` file is in the project root. The default output folder is a subfolder, so build a solution rendered there yourself. On an untrusted checkout, set `AI_SKIP_STOP_BUILD=1` to skip the hook's build.
 
 Kiota regenerates `src/Acme.Clients/Api/` on every Debug build of `Service.Api`, from `openapi/Acme.Service.Api.json`. To build without regenerating (CI, or a run that must not rewrite committed files), pass `-p:AcmeGenerateApiClient=false`.
 
@@ -618,13 +627,13 @@ Steps:
 ### Upgrading an Existing Project
 
 ```bash
-python .ai/scripts/upgrade-template.py /path/to/YourProject
+python .ai/scripts/upgrade-template.py --source /path/to/template --target /path/to/YourProject
 
 # Review each diff interactively:
 # [a]ccept  [s]kip  [q]uit
 
-# Or run non-interactively in CI:
-python .ai/scripts/upgrade-template.py /path/to/YourProject --non-interactive
+# Or run non-interactively in CI (new files are copied, changed files are skipped):
+python .ai/scripts/upgrade-template.py --source /path/to/template --target /path/to/YourProject --non-interactive
 ```
 
 The same script installs the template into a project that has none of it — any

@@ -1,6 +1,6 @@
 # Template Frequently Asked Questions
 
-This document captures common questions about using the .NET Development Template with Claude Code.
+This document captures common questions about using the I-Synergy AI Development Template with Claude Code.
 
 **Last Updated:** 2026-11-21
 
@@ -345,16 +345,16 @@ Use the included upgrade script — it safely copies template-owned files while 
 
 ```bash
 # Interactive mode — review each changed file
-python .ai/scripts/upgrade-template.py /path/to/YourProject
+python .ai/scripts/upgrade-template.py --source /path/to/template --target /path/to/YourProject
 
 # Preview mode — see what would change, nothing written
-python .ai/scripts/upgrade-template.py /path/to/YourProject --dry-run
+python .ai/scripts/upgrade-template.py --source /path/to/template --target /path/to/YourProject --dry-run
 
 # Skills only — copy new/updated skills without touching anything else
-python .ai/scripts/upgrade-template.py /path/to/YourProject --skills-only
+python .ai/scripts/upgrade-template.py --source /path/to/template --target /path/to/YourProject --skills-only
 
-# Non-interactive — accept all changes (use in CI)
-python .ai/scripts/upgrade-template.py /path/to/YourProject --non-interactive
+# Non-interactive — copies new files, skips changed files, applies no new hook, permission or setting (use in CI)
+python .ai/scripts/upgrade-template.py --source /path/to/template --target /path/to/YourProject --non-interactive
 ```
 
 ### What gets updated vs. preserved

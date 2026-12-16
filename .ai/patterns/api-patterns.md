@@ -10,7 +10,7 @@ Based on the reference implementation in `ISynergy.Service.Api/Endpoints/`.
 - **Explicit parameter binding** — `[FromServices]`, `[FromBody]`, `[FromRoute]`, `[FromQuery]` on all parameters
 - **Typed results** — return `Results<T1, T2>` with `TypedResults.*` factory methods
 - **Version set created inside** — each endpoint class creates its own `ApiVersionSet`
-- **Authentication schemes passed in** — via `params string[] authenticationSchemes`
+- **Authorization is set by the deployment** — the scaffold registers no authentication scheme; a deployment adds one and sets a default policy (`AuthorizationOptions.FallbackPolicy`) or the startup guard refuses to start outside Development
 
 ---
 
@@ -98,8 +98,9 @@ public static class {Entities}Endpoints
             var result = await handler.HandleAsync(command, cancellationToken);
             return TypedResults.Created($"/{entities}/{result.{Entity}Id}", result.{Entity}Id);
         }
-        catch (InvalidOperationException exception)
+        catch (DomainRefusalException exception)
         {
+            // Only a domain refusal reaches the caller, and only its caller-facing message.
             return Refused(exception.Message);
         }
     }
@@ -139,7 +140,7 @@ public static class {Entities}Endpoints
 
 Rules this example follows:
 
-- **Catch `ResourceNotFoundException` before the generic case.** It derives from `InvalidOperationException`, so a `catch (ResourceNotFoundException)` placed after `catch (InvalidOperationException)` never runs. Update and delete routes catch it first and return `TypedResults.NotFound()`. Every other `InvalidOperationException` is a refusal, answered as a validation problem (400).
+- **Catch only the two domain types.** `ResourceNotFoundException` is answered `TypedResults.NotFound()` (404). `DomainRefusalException` is answered as a validation problem (400) with its own message, because the handler wrote that message for the caller. Both derive from `Exception`, not `InvalidOperationException`. Any other exception, including an `InvalidOperationException` from a defect, is not caught: the host logs it and answers a generic 500 without its text. Never return `exception.Message` from a framework exception.
 - **Update and delete routes** follow the same shape: `Results<Ok<bool>, NotFound, ValidationProblem>` for update, `Results<NoContent, NotFound, ValidationProblem>` for delete. Bodies use `Accepts<T>` and `WithValidation<T>`.
 - **Declare every status code.** Each route lists 429 (rate limit), its success type, 404 where the target can be missing, and `ProducesValidationProblem()` where a body or a refusal can fail. See "Produces Metadata".
 - **Pass the request's values into the command.** The command takes individual parameters, never the request object.
@@ -149,14 +150,16 @@ Rules this example follows:
 
 | Operation | HTTP Method | Route | Return Type | Status Codes |
 |-----------|-------------|-------|-------------|--------------|
-| **Create** | POST | `""` | `Results<Created<Guid>, BadRequest>` | 201, 400, 401 |
-| **Read Single** | GET | `"{id}"` | `Results<Ok<T>, NotFound>` | 200, 404, 401 |
-| **Read List** | GET | `""` | `Ok<List<T>>` | 200, 401 |
-| **Update** | PUT | `""` | `Results<Ok<bool>, BadRequest>` | 200, 400, 401 |
-| **Delete** | DELETE | `"{id}"` | `Results<NoContent, NotFound>` | 204, 404, 401 |
-| **Search** | GET | `"search"` | `Ok<List<T>>` | 200, 401 |
-| **Download** | GET | `"{id}/download"` | `Results<FileContentHttpResult, NotFound>` | 200, 404, 401 |
-| **Count** | GET | `"count"` | `Ok<int>` | 200, 401 |
+| **Create** | POST | `""` | `Results<Created<Guid>, ValidationProblem>` | 201, 400, 429 |
+| **Read Single** | GET | `"{id}"` | `Results<Ok<T>, NotFound>` | 200, 404, 429 |
+| **Read List** (one page) | GET | `""` | `Ok<TPage>` | 200, 400, 429 |
+| **Update** | PUT | `""` | `Results<Ok<bool>, NotFound, ValidationProblem>` | 200, 400, 404, 429 |
+| **Delete** | DELETE | `"{id}"` | `Results<NoContent, NotFound>` | 204, 404, 429 |
+| **Search** | GET | `"search"` | `Ok<TPage>` (paged, as Read List) | 200, 400, 429 |
+| **Download** | GET | `"{id}/download"` | `Results<FileContentHttpResult, NotFound>` | 200, 404, 429 |
+| **Count** | GET | `"count"` | `Ok<int>` | 200, 429 |
+
+Every route also declares its 429 (the `RateLimits.Api` policy). A `401` appears only on a route that requires authentication, which the scaffold's routes do not.
 
 ---
 
@@ -191,10 +194,10 @@ var group = app
 // CORRECT: Reference named static methods
 group.MapPost("", Add{Entity}Async)
     .WithSummary("Create a new {entity}")
-    .Accepts<{Entity}>("application/json")
-    .WithValidation<{Entity}>()
+    .Accepts<Models.Create{Entity}Request>("application/json")
+    .WithValidation<Models.Create{Entity}Request>()
     .Produces<Guid>(StatusCodes.Status201Created)
-    .Produces(StatusCodes.Status401Unauthorized)
+    .Produces(StatusCodes.Status429TooManyRequests)
     .ProducesValidationProblem();
 
 // WRONG: Inline lambda (do NOT use this pattern)
@@ -225,7 +228,7 @@ group.MapGet($"{nameof(SubEntity)}/{nameof(ParentEntity)}/{{id}}/list", GetSubEn
 // All parameters must use explicit binding attributes
 public static async Task<Results<Created<Guid>, BadRequest>> Add{Entity}Async(
     [FromServices] ICommandHandler<Create{Entity}Command, Create{Entity}Response> handler,
-    [FromBody] {Entity} e,
+    [FromBody] Models.Create{Entity}Request request,
     CancellationToken cancellationToken = default)
 ```
 
@@ -243,10 +246,20 @@ public static async Task<Results<Ok<{Entity}>, NotFound>> Get{Entity}ByIdAsync(
 ```csharp
 public static async Task<Ok<List<{Entity}>>> Get{Entity}ListAsync(
     [FromServices] IQueryHandler<Get{Entity}ListQuery, Get{Entity}ListResponse> handler,
-    [FromQuery] int pageIndex = 0,
-    [FromQuery] int pageSize = GenericConstants.DefaultPageSize,
+    [FromQuery] int page = 1,
+    [FromQuery] int pageSize = PagingLimits.DefaultPageSize,
     CancellationToken cancellationToken = default)
+{
+    // One page per call. The handler applies the same bounds, so every caller gets the same limits.
+    var query = new Get{Entities}ListQuery(Page: page, PageSize: pageSize);
+
+    var response = await handler.HandleAsync(query, cancellationToken);
+
+    return TypedResults.Ok(response.Page);
+}
 ```
+
+Every list route returns one page. `page` defaults to 1, `pageSize` defaults to `PagingLimits.DefaultPageSize` (20), and the server maximum is `PagingLimits.MaxPageSize` (100), defined in `{ApplicationName}.Common/Constants/`. The query handler clamps both values (`Math.Max(1, query.Page)`, `Math.Clamp(query.PageSize, 1, PagingLimits.MaxPageSize)`) and pages in the query with `Skip` and `Take`. A list query that calls `ToListAsync` with no `Take` returns every row to any caller. Do not use `GenericConstants.MaxPageSize`; the paging bounds live in `PagingLimits` only.
 
 ### Multiple Service Injection
 
@@ -328,6 +341,8 @@ Task<Results<FileContentHttpResult, NotFound>>
 
 ## Authorization Patterns
 
+The scaffold's routes declare no authorization of their own and no scheme is registered. A deployment that adds a scheme applies the patterns below, or sets `AuthorizationOptions.FallbackPolicy` so every endpoint requires an identity by default. The snippets show the shape of that choice, not the shipped configuration.
+
 ### Group-Level Default Authorization
 
 ```csharp
@@ -394,14 +409,14 @@ Use Data Annotations on request models and a reusable validation filter. Every P
 **Model with validation attributes:**
 
 ```csharp
-// File: {ApplicationName}.Models/{Entity}.cs
+// File: {ApplicationName}.Models/Create{Entity}Request.cs
 
 using System.ComponentModel.DataAnnotations;
 
-public sealed record {Entity}
+public sealed record Create{Entity}Request
 {
     [Required, MaxLength(100)]
-    public string Property1 { get; init; }
+    public string Property1 { get; init; } = string.Empty;
 
     [Required, Range(1, 10000)]
     public int Property2 { get; init; }
@@ -410,6 +425,8 @@ public sealed record {Entity}
     public string? Property3 { get; init; }
 }
 ```
+
+Declare the Data Annotations on properties. A positional record (`record Create{Entity}Request([Required] string Property1)`) puts the attributes on constructor parameters, and the validator does not check them.
 
 **Reusable validation filter:**
 
@@ -434,10 +451,17 @@ public static class ValidationExtensions
             var results = new List<ValidationResult>();
             if (!Validator.TryValidateObject(argument, new ValidationContext(argument), results, true))
             {
-                return TypedResults.ValidationProblem(
-                    results.ToDictionary(
-                        r => r.MemberNames.FirstOrDefault() ?? "Error",
-                        r => new[] { r.ErrorMessage! }));
+                // Group by member, so two errors on one member are reported together instead of throwing on a duplicate key.
+                var errors = results
+                    .SelectMany(result => result.MemberNames.DefaultIfEmpty(string.Empty)
+                        .Select(member => (Member: member, Message: result.ErrorMessage ?? "The value is not valid.")))
+                    .GroupBy(entry => entry.Member, StringComparer.Ordinal)
+                    .ToDictionary(
+                        group => group.Key,
+                        group => group.Select(entry => entry.Message).ToArray(),
+                        StringComparer.Ordinal);
+
+                return TypedResults.ValidationProblem(errors);
             }
 
             return await next(context);
@@ -452,8 +476,8 @@ public static class ValidationExtensions
 
 ```csharp
 group.MapPost("", Add{Entity}Async)
-    .Accepts<{Entity}>("application/json")
-    .WithValidation<{Entity}>()
+    .Accepts<Models.Create{Entity}Request>("application/json")
+    .WithValidation<Models.Create{Entity}Request>()
     .ProducesValidationProblem();
 ```
 
@@ -461,33 +485,36 @@ The filter runs before the endpoint. If validation fails, it returns a 400 with 
 
 ### Rate Limiting
 
-All API endpoints must be protected by rate limiting to prevent abuse and DoS:
+Every API route is protected by one named policy, `RateLimits.Api` (`"api"`), attached to the route group. The policy is partitioned per caller, so one caller cannot exhaust the limit of another:
+
+- A caller is its authenticated subject (`NameIdentifier` or `sub`) when the request carries one, and its remote IP address otherwise. An IPv6 address is grouped by its /64 prefix.
+- Each caller has a fixed window of 1000 requests per minute.
+- A rejected request gets `429 Too Many Requests` with a `Retry-After` header. Every route declares `.Produces(StatusCodes.Status429TooManyRequests)`.
+- Forwarded headers are not read. The limiter lives in one process, so replicas each allow the full limit.
 
 ```csharp
-// File: {ApplicationName}.Service.Api/Program.cs
-
-builder.Services.AddRateLimiter(options =>
-{
-    options.AddFixedWindowLimiter("api", config =>
-    {
-        config.PermitLimit = 1000;
-        config.Window = TimeSpan.FromMinutes(1);
-        config.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
-        config.QueueLimit = 0;
-    });
-});
-
-var app = builder.Build();
-
-app.UseRateLimiter();
+// File: {ApplicationName}.Service.Api/Extensions/RateLimitingExtensions.cs
+// Registered by builder.Services.AddApiRateLimiting() in Program.cs.
+options.AddPolicy<string>(RateLimits.Api, static context =>
+    RateLimitPartition.GetFixedWindowLimiter(
+        ResolveCallerKey(context),
+        static _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 1000,
+            Window = TimeSpan.FromMinutes(1),
+            QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+            QueueLimit = 0,
+        }));
 ```
 
-Per-route policy override when needed:
+Attach the policy to every group. Do not attach it to one route only, and do not use a bare `"api"` string:
 
 ```csharp
-group.MapPost("", Add{Entity}Async)
-    .RequireRateLimiting("api");
+var group = app.MapGroup("/{entities}")
+    .RequireRateLimiting(RateLimits.Api);
 ```
+
+The web head has no rate limiter: its form posts travel over the SignalR circuit, not as separate requests.
 
 ### CORS
 
@@ -514,25 +541,33 @@ app.UseCors();
 **Rules:**
 - Never use `.AllowAnyOrigin()` with `AllowCredentials()` — they're mutually exclusive
 - Always specify explicit origins; never use `AllowAnyOrigin()` in production
-- Call `UseCors()` after `UseRouting()` but before `UseAuthorization()` and `UseRateLimiter()`
+- Register CORS only when a browser calls the API directly. The generated sample does not register it
+- Call `UseCors()` after `UseHttpsRedirection()` and before `UseAuthentication()`, so preflight requests are answered before authentication
 
 ### Middleware Order
 
-The middleware pipeline in Program.cs must follow this order:
+The middleware pipeline in Program.cs follows this fixed order. Reordering it either lets unauthenticated calls past the policy or lets one caller's requests count against another's limit:
 
 ```csharp
 var app = builder.Build();
 
-app.UseHttpsRedirection();
-app.UseCors();
-app.UseRateLimiter();
-app.UseAuthentication();
-app.UseAuthorization();
+app.EnsureSecureStartup();                 // refuses to start outside Development without a default policy
 
-app.Map{Entity}Endpoints("Bearer", "ApiKey");
+app.UseExceptionHandler();
+if (app.Environment.IsDevelopment())
+    app.MapOpenApi();                      // Development only
+app.UseHttpsRedirection();
+app.UseHealthChecks("/health", new HealthCheckOptions { Predicate = r => r.Tags.Contains("live") });
+app.UseAuthentication();                   // identifies the caller
+app.UseRateLimiter();                      // partitions by that identity
+app.UseAuthorization();                    // decides
+
+app.Map{Entities}Endpoints();
 
 app.Run();
 ```
+
+The health probes sit before authentication, so a default authorization policy can never fail them. Only add `UseCors()` (see above) between `UseHttpsRedirection()` and `UseAuthentication()` when a browser calls the API directly.
 
 ### HTTPS Enforcement
 
@@ -560,39 +595,39 @@ Every route MUST declare all possible response types via `.Produces<T>()` or `.P
 group.MapPost("", Add{Entity}Async)
     .WithSummary("Create a new {entity}")                       // Short title
     .WithDescription("Creates a new {entity} with details")     // Detailed description
-    .Accepts<{Entity}>("application/json")                      // Expected input type
-    .WithValidation<{Entity}>()                                 // Data Annotations validation
+    .Accepts<Models.Create{Entity}Request>("application/json")  // Expected input type
+    .WithValidation<Models.Create{Entity}Request>()             // Data Annotations validation
     .Produces<Guid>(StatusCodes.Status201Created)               // Success (created)
-    .Produces(StatusCodes.Status401Unauthorized)                // Auth failure
+    .Produces(StatusCodes.Status429TooManyRequests)             // Rate limited
     .ProducesValidationProblem();                               // 400 with validation errors
 
 group.MapGet("{id}", Get{Entity}ByIdAsync)
     .WithSummary("Get {entity} by ID")
     .WithDescription("Retrieves a specific {entity} by its unique identifier")
     .Produces<{Entity}>(StatusCodes.Status200OK)                // Success
-    .Produces(StatusCodes.Status401Unauthorized)                // Auth failure
+    .Produces(StatusCodes.Status429TooManyRequests)             // Rate limited
     .Produces(StatusCodes.Status404NotFound);                   // Not found
 
 group.MapGet("", Get{Entity}ListAsync)
     .WithSummary("Get all {entities}")
     .WithDescription("Retrieves a paginated list of {entities}")
     .Produces<List<{Entity}>>(StatusCodes.Status200OK)          // Success
-    .Produces(StatusCodes.Status401Unauthorized);               // Auth failure
+    .Produces(StatusCodes.Status429TooManyRequests);            // Rate limited
 
 group.MapPut("", Update{Entity}Async)
     .WithSummary("Update an existing {entity}")
     .WithDescription("Updates an existing {entity} with the provided details")
-    .Accepts<{Entity}>("application/json")
-    .WithValidation<{Entity}>()
+    .Accepts<Models.Update{Entity}Request>("application/json")
+    .WithValidation<Models.Update{Entity}Request>()
     .Produces<bool>(StatusCodes.Status200OK)                    // Success
-    .Produces(StatusCodes.Status401Unauthorized)                // Auth failure
+    .Produces(StatusCodes.Status429TooManyRequests)             // Rate limited
     .ProducesValidationProblem();                               // 400 with validation errors
 
 group.MapDelete("{id}", Remove{Entity}Async)
     .WithSummary("Delete a {entity}")
     .WithDescription("Deletes a {entity} by its unique identifier")
     .Produces(StatusCodes.Status204NoContent)                   // Success (no content)
-    .Produces(StatusCodes.Status401Unauthorized)                // Auth failure
+    .Produces(StatusCodes.Status429TooManyRequests)             // Rate limited
     .Produces(StatusCodes.Status404NotFound);                   // Not found
 ```
 
@@ -600,7 +635,7 @@ group.MapDelete("{id}", Remove{Entity}Async)
 
 - **Every route** must explicitly declare every status code it can return, both success and failure
 - Use `.Produces<T>(statusCode)` for typed success responses (the `T` matches the return type's success branch)
-- Use `.Produces(statusCode)` for untyped responses (204, 401, 404, etc.)
+- Use `.Produces(statusCode)` for untyped responses (204, 404, 429, and 401 on authenticated routes only)
 - Use `.ProducesValidationProblem()` for automatic 400 validation error handling
 - Do NOT omit success codes — OpenAPI generators cannot infer them from `Results<T1, T2, ...>`
 
@@ -949,7 +984,7 @@ Kiota generates typed members only when the OpenAPI document carries types. The 
 group.MapGet($"{nameof(Document)}/{{id}}/download", Download{Entity}DocumentByIdAsync)
     .WithSummary("Download {entity} document")
     .Produces(StatusCodes.Status200OK)
-    .Produces(StatusCodes.Status401Unauthorized)
+    .Produces(StatusCodes.Status429TooManyRequests)
     .Produces(StatusCodes.Status404NotFound);
 
 // Handler method
@@ -989,23 +1024,30 @@ builder.Services
     .AddScoped<IDataContext>(services => services.GetRequiredService<DataContext>())
     .With{ApplicationName}DomainHandlers();
 
-var app = builder.Build();
+builder.Services.AddAuthentication();      // no scheme is scaffolded; a deployment adds one
+builder.Services.AddAuthorization();
+builder.Services.AddApiRateLimiting();
 
-app.MapOpenApi();
+var app = builder.Build();
+app.EnsureSecureStartup();
+
+app.UseExceptionHandler();
+if (app.Environment.IsDevelopment())
+    app.MapOpenApi();                      // Development only
+
 app.UseHttpsRedirection();
+app.UseHealthChecks("/health", new HealthCheckOptions { Predicate = r => r.Tags.Contains("live") });
+app.UseAuthentication();
 app.UseRateLimiter();
+app.UseAuthorization();
 
 app.Map{Entities}Endpoints();
 
-// Skip initialization while the OpenAPI document is generated, so generation needs no reachable database.
-if (!IsOpenApiDocumentGeneration())
+// Migrations run at startup in Development only. Elsewhere a deployment step runs the bundle under a schema-owner identity.
+if (app.Environment.IsDevelopment())
     await DatabaseInitializer.InitializeAsync(app.Services);
 
 app.Run();
-
-static bool IsOpenApiDocumentGeneration() =>
-    Environment.GetCommandLineArgs().Any(argument =>
-        argument.Contains("GetDocument", StringComparison.OrdinalIgnoreCase));
 ```
 
 The sample's `Program.cs` also wires telemetry, the provider `DataContext`, health checks, API versioning, and the OpenAPI transformers. Those sections of this file describe each one. The `DataContext` is registered by the provider project, not here.
@@ -1022,8 +1064,7 @@ When a single domain has multiple entities, organize with `#region` blocks:
 public static class {Entity}Endpoints
 {
     public static void Map{Entity}Endpoints(
-        this IEndpointRouteBuilder app,
-        params string[] authenticationSchemes)
+        this IEndpointRouteBuilder app)
     {
         // ... version set and group setup ...
 
@@ -1062,15 +1103,17 @@ public static class {Entity}Endpoints
 4. **Individual command parameters** — never pass model objects to commands
 5. **Named query parameters** — use `{ChildEntity}Id: id` syntax for clarity
 6. **Version set inside method** — not passed as parameter
-7. **`params string[] authenticationSchemes`** — auth schemes passed from Program.cs
+7. **No scheme in the scaffold** — the deployment adds authentication and a default policy; the startup guard enforces that outside Development
 8. **`.WithSummary()` + `.WithDescription()`** — not `.WithName()` + `.WithOpenApi()`
 9. **`.Accepts<T>("application/json")`** — for POST/PUT body types
 10. **`CancellationToken cancellationToken = default`** — on all async methods
 11. **`nameof()` for nested routes** — type-safe sub-entity route segments
 12. **`#region` blocks** — organize methods by entity type
 13. **Explicit `.Produces<T>()` on every route** — always declare both success and error response types; never rely on inference
-14. **OpenAPI document generation in `.csproj`** — the API project sets `OpenApiGenerateDocumentsOnBuild`, `OpenApiDocumentsDirectory` and the `Microsoft.Extensions.ApiDescription.Server` package reference in its Debug configuration
+14. **OpenAPI document generation in `.csproj`** — the API project sets `OpenApiGenerateDocumentsOnBuild`, `OpenApiDocumentsDirectory` and the `Microsoft.Extensions.ApiDescription.Server` package reference. The Debug build writes the document under the Development environment; the running host maps it (`MapOpenApi`) in Development only
 15. **Document + schema transformers in `AddOpenApi()`** — always register a document transformer (servers URL) and a schema transformer (type mapping); missing either breaks Kiota client generation
 16. **One Kiota client per solution** — the flat `{ApplicationName}.Clients` project, regenerated on the API's Debug build; never use raw `HttpClient` to call an internal API
 17. **Data Annotations validation** — every POST/PUT route uses `.WithValidation<T>()` with `[Required]`, `[MaxLength]`, `[Range]` on request models
-18. **Rate limiting + HTTPS** — every API project configures `AddRateLimiter` + `UseRateLimiter` + `UseHttpsRedirection`; add CORS only when a browser calls the API directly (the generated sample does not register it)
+18. **Rate limiting + HTTPS** — every API project registers the named `RateLimits.Api` policy (partitioned per caller), attaches it to every route group with `RequireRateLimiting`, and configures `UseHttpsRedirection`; add CORS only when a browser calls the API directly (the generated sample does not register it)
+19. **Startup guard and migrations** — outside Development the API refuses to start without a default authorization policy (`EnsureSecureStartup`); migrations run at startup in Development only, and a deployment step applies them elsewhere under a schema-owner identity (see `.ai/reference/critical-rules.md` rule 23)
+20. **Paged lists** — list endpoints take `page` and `pageSize`, bounded by `PagingLimits` (`DefaultPageSize` 20, `MaxPageSize` 100); never `GenericConstants.MaxPageSize`

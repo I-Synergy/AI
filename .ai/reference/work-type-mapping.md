@@ -12,6 +12,8 @@ Load these files based on task type:
 | Integration | `.ai/skills/integration-specialist/SKILL.md`, `.ai/patterns/service-oriented-architecture.md` |
 | Architecture | `.ai/skills/architect/SKILL.md`, `.ai/project/architecture.md` |
 | Code Review | `.ai/skills/code-reviewer/SKILL.md`, `.ai/reference/quality-model.md`, `.ai/checklists/pre-submission.md` |
+| Pre-Commit Review | `.ai/skills/pre-commit-review/SKILL.md`, `.ai/skills/code-reviewer/SKILL.md` |
+| Red Team Audit | `.ai/skills/red-team-code-audit/SKILL.md` |
 | Security | `.ai/skills/security/SKILL.md`, `.ai/skills/api-security/SKILL.md`, `.ai/skills/software-security/SKILL.md` |
 | Performance | `.ai/skills/performance-engineer/SKILL.md` |
 | Microservices | `.ai/patterns/microservices.md`, `.ai/skills/integration-specialist/SKILL.md` |

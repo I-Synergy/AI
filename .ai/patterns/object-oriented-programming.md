@@ -254,7 +254,7 @@ public sealed class {Entity}Repository : IReadable<{Entity}>, IWritable<{Entity}
     public async Task UpdateAsync({Entity} item, CancellationToken ct)
     {
         var entity = await _dataContext.{Entities}.FirstOrDefaultAsync(b => b.{Entity}Id == item.{Entity}Id, ct);
-        if (entity is null) throw new InvalidOperationException($"{Entity} {item.{Entity}Id} not found");
+        if (entity is null) throw new ResourceNotFoundException("{Entity} not found.");
         entity.Name = item.Name;
         entity.Amount = item.Amount;
         await _dataContext.SaveChangesAsync(ct);
@@ -263,7 +263,7 @@ public sealed class {Entity}Repository : IReadable<{Entity}>, IWritable<{Entity}
     public async Task DeleteAsync(Guid id, CancellationToken ct)
     {
         var entity = await _dataContext.{Entities}.FirstOrDefaultAsync(e => e.{Entity}Id == id, ct);
-        if (entity is null) throw new InvalidOperationException($"{Entity} {id} not found");
+        if (entity is null) throw new ResourceNotFoundException("{Entity} not found.");
         _dataContext.{Entities}.Remove(entity);
         await _dataContext.SaveChangesAsync(ct);
     }
@@ -399,7 +399,7 @@ public sealed class {Entity}
         ArgumentNullException.ThrowIfNull({childEntity});
 
         if (_{childEntities}.Any(g => g.{ChildEntity}Id == {childEntity}.{ChildEntity}Id))
-            throw new InvalidOperationException("{ChildEntity} already exists");
+            throw new DomainRefusalException("{ChildEntity} already exists.");
 
         _{childEntities}.Add({childEntity});
     }
@@ -408,7 +408,7 @@ public sealed class {Entity}
     {
         var {childEntity} = _{childEntities}.FirstOrDefault(g => g.{ChildEntity}Id == {childEntity}Id);
         if ({childEntity} is null)
-            throw new InvalidOperationException("{ChildEntity} not found");
+            throw new ResourceNotFoundException("{ChildEntity} not found.");
 
         _{childEntities}.Remove({childEntity});
     }
@@ -1399,7 +1399,7 @@ public abstract class ReportGenerator
     {
         // Default validation (can be overridden)
         if (data.TotalAmount <= 0)
-            throw new InvalidOperationException("Invalid {entity} data");
+            throw new DomainRefusalException("Invalid {entity} data.");
     }
 }
 
@@ -1645,10 +1645,10 @@ public sealed class {Entity}
         ArgumentNullException.ThrowIfNull({childEntity});
 
         if (!CanAdd{ChildEntity}({childEntity}))
-            throw new InvalidOperationException("Insufficient {entity} for {childEntity}");
+            throw new DomainRefusalException("Insufficient {entity} for {childEntity}.");
 
         if (_{childEntities}.Any(g => g.{ChildEntity}Id == {childEntity}.{ChildEntity}Id))
-            throw new InvalidOperationException("{ChildEntity} already exists");
+            throw new DomainRefusalException("{ChildEntity} already exists.");
 
         _{childEntities}.Add({childEntity});
     }
@@ -1683,7 +1683,7 @@ public sealed class {Entity}
         ArgumentNullException.ThrowIfNull({childEntity});
 
         if (!CanAdd{ChildEntity}({childEntity}))
-            throw new InvalidOperationException("Cannot add {childEntity}");
+            throw new DomainRefusalException("Cannot add {childEntity}.");
 
         _{childEntities}.Add({childEntity});
     }
