@@ -1,0 +1,153 @@
+{
+  "schema": 1,
+  "sources": [
+    {
+      "name": "SecLists",
+      "kind": "wordlist",
+      "url": "https://github.com/danielmiessler/SecLists",
+      "license": "MIT",
+      "usage": "subset in scanner-paths.txt",
+      "pinnedVersion": "unpinned",
+      "retrievedOn": null,
+      "fetchedAtAuditTime": false
+    },
+    {
+      "name": "nuclei-templates",
+      "kind": "wordlist",
+      "url": "https://github.com/projectdiscovery/nuclei-templates",
+      "license": "MIT",
+      "usage": "subset in scanner-paths.txt",
+      "pinnedVersion": "unpinned",
+      "retrievedOn": null,
+      "fetchedAtAuditTime": false
+    },
+    {
+      "name": "OWASP Top 10",
+      "kind": "checklist",
+      "url": "https://top10.owasp.org/",
+      "license": "LicenseRef-CC-BY-3.0",
+      "licenseNote": "Creative Commons Attribution 3.0 Unported (site footer). The 2021 edition is at https://top10.owasp.org/2021; the current edition is 2025.",
+      "usage": "reference by ID only",
+      "pinnedVersion": "unpinned",
+      "retrievedOn": null,
+      "fetchedAtAuditTime": false
+    },
+    {
+      "name": "OWASP API Security Top 10",
+      "kind": "checklist",
+      "url": "https://api-security.owasp.org/",
+      "license": "CC-BY-SA-4.0",
+      "usage": "reference by ID only",
+      "pinnedVersion": "unpinned",
+      "retrievedOn": null,
+      "fetchedAtAuditTime": false
+    },
+    {
+      "name": "OWASP ASVS",
+      "kind": "checklist",
+      "url": "https://github.com/OWASP/ASVS",
+      "license": "CC-BY-SA-4.0",
+      "usage": "reference by ID only",
+      "pinnedVersion": "unpinned",
+      "retrievedOn": null,
+      "fetchedAtAuditTime": false
+    },
+    {
+      "name": "OWASP WSTG",
+      "kind": "checklist",
+      "url": "https://wstg.owasp.org/",
+      "license": "CC-BY-SA-4.0",
+      "usage": "reference by ID only",
+      "pinnedVersion": "unpinned",
+      "retrievedOn": null,
+      "fetchedAtAuditTime": false
+    },
+    {
+      "name": "CWE",
+      "kind": "checklist",
+      "url": "https://cwe.mitre.org/",
+      "license": "LicenseRef-Proprietary-Terms",
+      "licenseNote": "MITRE CWE Terms of Use",
+      "usage": "reference by ID only",
+      "pinnedVersion": "unpinned",
+      "retrievedOn": null,
+      "fetchedAtAuditTime": false
+    },
+    {
+      "name": "MITRE ATT&CK",
+      "kind": "technique",
+      "url": "https://attack.mitre.org/",
+      "license": "LicenseRef-Proprietary-Terms",
+      "licenseNote": "MITRE ATT&CK Terms of Use",
+      "usage": "reference by ID only",
+      "pinnedVersion": "unpinned",
+      "retrievedOn": null,
+      "fetchedAtAuditTime": false
+    },
+    {
+      "name": "MITRE CAPEC",
+      "kind": "technique",
+      "url": "https://capec.mitre.org/",
+      "license": "LicenseRef-Proprietary-Terms",
+      "licenseNote": "MITRE CAPEC Terms of Use",
+      "usage": "reference by ID only",
+      "pinnedVersion": "unpinned",
+      "retrievedOn": null,
+      "fetchedAtAuditTime": false
+    },
+    {
+      "name": "NuGet audit",
+      "kind": "advisory",
+      "url": "https://learn.microsoft.com/en-us/nuget/concepts/auditing-packages",
+      "license": "LicenseRef-Unverified",
+      "licenseNote": "Microsoft Learn documentation; tooling licence not verified.",
+      "usage": "live via dotnet list package --vulnerable",
+      "pinnedVersion": "unpinned",
+      "retrievedOn": null,
+      "fetchedAtAuditTime": false
+    },
+    {
+      "name": "GitHub Advisory Database",
+      "kind": "advisory",
+      "url": "https://github.com/github/advisory-database",
+      "license": "CC-BY-4.0",
+      "usage": "live via dotnet list package --vulnerable",
+      "pinnedVersion": "unpinned",
+      "retrievedOn": null,
+      "fetchedAtAuditTime": false
+    },
+    {
+      "name": "OSV",
+      "kind": "advisory",
+      "url": "https://osv.dev/",
+      "license": "LicenseRef-Per-Source",
+      "licenseNote": "Each upstream source keeps its own licence (GHSA CC-BY-4.0, others differ); see https://google.github.io/osv.dev/data/",
+      "usage": "live via dotnet list package --vulnerable",
+      "pinnedVersion": "unpinned",
+      "retrievedOn": null,
+      "fetchedAtAuditTime": false
+    },
+    {
+      "name": "Microsoft cloud security benchmark (MCSB)",
+      "kind": "checklist",
+      "url": "https://learn.microsoft.com/security/benchmark/azure/",
+      "license": "LicenseRef-Unverified",
+      "licenseNote": "Microsoft Learn content; licence CC BY 4.0 likely, not confirmed.",
+      "usage": "reference by ID only",
+      "pinnedVersion": "unpinned",
+      "retrievedOn": null,
+      "fetchedAtAuditTime": false
+    },
+    {
+      "name": "Azure Front Door WAF",
+      "kind": "checklist",
+      "url": "https://learn.microsoft.com/azure/web-application-firewall/afds/afds-overview",
+      "license": "LicenseRef-Unverified",
+      "licenseNote": "Microsoft Learn page, licence not stated on the page (likely CC BY 4.0, unconfirmed)",
+      "usage": "reference by ID only",
+      "pinnedVersion": "unpinned",
+      "retrievedOn": null,
+      "fetchedAtAuditTime": false
+    }
+  ]
+}

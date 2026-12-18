@@ -1236,6 +1236,16 @@
     "when": []
   },
   {
+    "template": "files/tests/{ApplicationName}.Service.Tests/Security/ScannerPaths.txt.txt",
+    "output": "tests/{ApplicationName}.Service.Tests/Security/ScannerPaths.txt",
+    "when": []
+  },
+  {
+    "template": "files/tests/{ApplicationName}.Service.Tests/Security/ScannerProbeTests.cs.txt",
+    "output": "tests/{ApplicationName}.Service.Tests/Security/ScannerProbeTests.cs",
+    "when": []
+  },
+  {
     "template": "files/tests/{ApplicationName}.Service.Tests/StartupGuardTests.cs.txt",
     "output": "tests/{ApplicationName}.Service.Tests/StartupGuardTests.cs",
     "when": []

@@ -94,7 +94,7 @@ name is the skill name (`/<skill-name>` invokes it explicitly).
 |-------|---------|
 | **code-reviewer** | SOLID/CQRS/architecture review with ISO/IEC 25010 finding attribution |
 | **pre-commit-review** | Review uncommitted or unpushed changes for likely pull request comments — two-sided contracts, cancellation and cleanup, side effects, tests, claims |
-| **red-team-code-audit** | Say "hack": attacks your own code, skills and AI config, and reports each vulnerability with severity, proof and fix |
+| **red-team-code-audit** | Say "hack": runs the test library in `library/` first (scanner-probe test, AI setup scan), then attacks your own code, skills and AI config; the report has a coverage matrix with one result per catalogue ID, and each vulnerability gets severity, proof and fix |
 | **unit-tester** | MSTest + Moq unit tests, Reqnroll BDD scenarios, per-slice test plans |
 | **playwright-tester** | Playwright E2E, accessibility and visual regression tests |
 | **performance-engineer** | Profiling, query and caching optimisation, response times |
@@ -259,6 +259,7 @@ See `.ai/reference/tokens.md` for complete definitions.
 - offers optional projects: an Aspire AppHost (`apphost`), a MAUI head for Windows, Android and Apple (`maui`), a plain-Razor web head (`web`) and a SQLite device store (`sqlite-device`);
 - regenerates its Kiota client from the API's OpenAPI document on every Debug build of `Service.Api`;
 - ships one sample entity (`Item` by default) with handlers, endpoints, client code and tests, so it builds before you write any code;
+- ships a scanner-probe test (`tests/{ApplicationName}.Service.Tests/Security/ScannerProbeTests.cs`, category `Security`) that requests about 100 common bot and scanner paths (secret files, framework leftovers, admin consoles, backups, traversal strings) in Development and Production, and fails on any success, server error or version or stack-trace disclosure; the path list is `Security/ScannerPaths.txt`, and the category fails when it finds no tests;
 - starts safely by default: the AppHost declares no external endpoints, no authentication scheme is registered, and `EnsureSecureStartup()` refuses to start outside Development unless a default authorization policy or `Security:AllowAnonymous=true` is set;
 - rate limits every route through one named, per-caller policy (`RateLimits.Api`: 1000 requests per minute, `429` with `Retry-After`), and the web head has no limiter;
 - serves the OpenAPI document and applies migrations at startup in Development only; elsewhere a deployment step runs a migration bundle under a schema-owner identity, and the API connects with a data-only role;
@@ -583,9 +584,16 @@ Edit `.ai/session-context.md` to establish your project's initial state.
     │   │   ├── SKILL.md
     │   │   ├── references/          # question-bank.md, output-templates.md, prototype-guide.md
     │   │   └── assets/prototype-scaffold/  # HTML/CSS/JS clickable prototype scaffold
-    │   └── design-interrogation/
-    │       ├── SKILL.md             # Extended to consume product-discovery output
-    │       └── references/product-specification-template.md
+    │   ├── design-interrogation/
+    │   │   ├── SKILL.md             # Extended to consume product-discovery output
+    │   │   └── references/product-specification-template.md
+    │   └── red-team-code-audit/
+    │       ├── SKILL.md             # Mandatory test library run first, then the attacker review; coverage matrix in the report
+    │       └── library/             # Test library (run by the audit, never fetched live)
+    │           ├── catalog.md       # One row per check (RT-NNN): what it proves, example attack, template, status
+    │           ├── sources.json     # Pinned external sources (name, version, date, licence, subset)
+    │           ├── paths/           # scanner-paths.txt (canonical list) and README.md (format rules)
+    │           └── scripts/         # ai-setup-scan.py (deterministic AI config checks), refresh-sources.py (manual, reviewed diff)
     ├── checklists/
     │   └── pre-submission.md        # Quality gate — run before completing any task
     ├── project/                     # CUSTOMIZE THESE FOR YOUR PROJECT
@@ -863,7 +871,7 @@ Claude loads these files automatically based on your task type:
 | Solution Scaffold Templates | `.ai/reference/templates/solution/README.md`, `.ai/scripts/scaffold-solution.py` |
 | Gap Validation | `.ai/skills/gap-review/SKILL.md` |
 | Pre-Commit Review | `.ai/skills/pre-commit-review/SKILL.md`, `.ai/skills/code-reviewer/SKILL.md` |
-| Red Team Audit | `.ai/skills/red-team-code-audit/SKILL.md` |
+| Red Team Audit | `.ai/skills/red-team-code-audit/SKILL.md`, `.ai/skills/red-team-code-audit/library/catalog.md` |
 | Existing-Repo Review | `.ai/skills/review-solution/SKILL.md`, `.ai/reference/critical-rules.md`, `.ai/reference/quality-model.md` |
 | Domain Modeling | `.ai/skills/ubiquitous-language/SKILL.md`, `.ai/skills/usecase-specification/SKILL.md`, `.ai/skills/user-story/SKILL.md`, `.ai/reference/traceability.md` |
 | Skill Creation | `.ai/skills/skill-creator/SKILL.md` |

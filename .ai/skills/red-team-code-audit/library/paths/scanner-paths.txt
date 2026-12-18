@@ -1,0 +1,115 @@
+# Canonical list: .ai/skills/red-team-code-audit/library/paths/scanner-paths.txt
+# The copy in the solution scaffold (tests/<app>.Service.Tests/Security/ScannerPaths.txt) is generated
+# by copying this file. Edit this canonical list only; the scaffold copy must stay byte-identical.
+#
+# One plain URL path per line, starting with '/'. Lines starting with '#' and empty lines are ignored.
+# Every path here is a path the API must NOT serve: the scanner-probe test expects 404, 401 or 403 for each one.
+# Excluded on purpose: '/', '/health' and '/health/ready' (served by design), and '/openapi/v1.json' (served in
+# Development only, by design). Paths that the HTTP client would normalise to '/' are excluded as well.
+
+# Secrets and configuration files
+/.env
+/.env.local
+/.env.production
+/.env.development
+/.git/config
+/.git/HEAD
+/.git/index
+/.svn/entries
+/.hg/hgrc
+/.DS_Store
+/.aws/credentials
+/.npmrc
+/.dockerenv
+/appsettings.json
+/appsettings.Development.json
+/appsettings.Production.json
+/web.config
+/secrets.json
+/config.json
+/config.php
+/id_rsa
+/.ssh/id_rsa
+/server.key
+/private.key
+
+# Other stacks (PHP, WordPress, CGI, Java)
+/wp-login.php
+/wp-admin/
+/wp-admin/install.php
+/wp-config.php
+/wp-content/debug.log
+/xmlrpc.php
+/phpinfo.php
+/info.php
+/index.php
+/test.php
+/vendor/phpunit/phpunit/src/Util/PHP/eval-stdin.php
+/cgi-bin/
+/cgi-bin/test.cgi
+/shell.php
+/adminer.php
+/actuator
+/actuator/env
+/actuator/health
+/actuator/heapdump
+/server-status
+/server-info
+/struts2-showcase/
+/solr/admin/cores
+/jmx-console/
+
+# Admin, management and debug surfaces
+/admin
+/admin/
+/administrator
+/administrator/index.php
+/phpmyadmin/
+/pma/
+/manager/html
+/console
+/elmah.axd
+/trace.axd
+/metrics
+/debug
+/debug/pprof/
+/swagger
+/swagger/index.html
+/swagger.json
+/swagger/v1/swagger.json
+/v2/api-docs
+/graphql
+/graphiql
+/_framework/blazor.boot.json
+/_blazor
+/_vti_bin/_vti_main.exe
+/telescope
+/horizon
+/__debug__/
+
+# Backups and database dumps
+/backup.zip
+/backup.sql
+/backup.tar.gz
+/db.sql
+/dump.sql
+/database.sql
+/site.tar.gz
+/app.bak
+/www.zip
+/old.zip
+/data.zip
+
+# Path traversal and encoding tricks (the test requests them as written)
+/..%2f..%2f..%2fetc/passwd
+/%2e%2e/%2e%2e/etc/passwd
+/%2e%2e%2f%2e%2e%2fetc%2fpasswd
+/..%5c..%5cwindows%5cwin.ini
+/..%255c..%255cwindows%255cwin.ini
+/....//....//etc/passwd
+/..;/..;/etc/passwd
+/%252e%252e%252f%252e%252e%252fetc%252fpasswd
+
+# Git internals
+/.git/logs/HEAD
+/.git/refs/heads/master
