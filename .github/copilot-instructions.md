@@ -86,7 +86,7 @@ All substantive work goes to a subagent:
 | `ui-tester` | Playwright E2E tests, accessibility checks, visual regression |
 | `writer` | XML docs, READMEs, ADRs, technical prose |
 
-Each agent's `model:` frontmatter in `.ai/agents/` carries the tier alias (`sonnet` or `haiku`); the concrete model bound to that tier is chosen by the backend runtime outside this repository.
+Each agent's `model:` frontmatter in `.ai/agents/` carries the tier alias (`opus`, `sonnet` or `haiku`); the concrete model bound to that tier is chosen by the backend runtime outside this repository.
 
 Agent definitions live in `.ai/agents/` (canonical source). When delegating, always include in the prompt:
 ```
