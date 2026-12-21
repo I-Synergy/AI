@@ -285,11 +285,11 @@ Copy {Domain}.{Entity} structure exactly - proven and working in production.
 
 **For the next session (Claude Code or GitHub Copilot) to read:**
 
-1. **Current Focus:** Issue #53 is fixed on the working tree (orchestrator.md no longer pins an agent inventory; validate-adapters TEST 9 and validate-upgrade-script TEST 13 guard it). Next: review and commit it.
-2. **Blockers:** None.
-3. **Recent Decisions:** The agent inventory belongs to the project, not to a template-owned file, so `agents:` is omitted rather than generated.
+1. **Current Focus:** The red team library is extended to 45 classes on `feat/pre-commit-review` (commit 2f0cf76 plus uncommitted changes). See `.ai/completed/red-team-library-completion.md`. Next: Ismail reviews, then commit and publish.
+2. **Blockers:** Publishing waits for Ismail. Three small scaffold weaknesses need a decision (listed in the completed file).
+3. **Recent Decisions:** Catalogue lists are refreshed by a person, with a warning after 90 days; known vulnerable packages are looked up during the audit.
 4. **Patterns Changed:** None.
-5. **Written By:** GitHub Copilot on 2026-11-19
+5. **Written By:** Claude Code on 2026-12-21
 
 **Example:**
 

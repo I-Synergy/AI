@@ -1,0 +1,49 @@
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+
+namespace {ApplicationName}.Service.Tests.Audit;
+
+/// <summary>
+/// Boots the application under audit in process. The host runs as Production, because that is the configuration an
+/// attacker meets. No request leaves the machine: the base address is only a name that the test server answers.
+/// </summary>
+internal static class AuditHost
+{
+    // ===== FILL IN: start =====
+    /// <summary>The address the client uses. It must be HTTPS and must not be localhost, because HSTS skips localhost.</summary>
+    public static readonly Uri BaseAddress = new("https://app.acme.example");
+
+    /// <summary>
+    /// Settings the host needs to start as Production, for example a test connection string. Use test values only.
+    /// A scaffolded API without a fallback policy also needs <c>["Security:AllowAnonymous"] = "true"</c>.
+    /// </summary>
+    public static readonly Dictionary<string, string> ProductionSettings = [];
+    // ===== FILL IN: end =====
+
+    /// <summary>Creates a host with its own store. Dispose it at the end of the test.</summary>
+    public static WebApplicationFactory<Program> CreateFactory(
+        Action<IWebHostBuilder>? configure = null,
+        string environment = "Production")
+    {
+        return new CustomWebApplicationFactory().WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment(environment);
+
+            foreach (var (key, value) in ProductionSettings)
+                builder.UseSetting(key, value);
+
+            configure?.Invoke(builder);
+        });
+    }
+
+    /// <summary>Creates a client that never follows a redirect, so every redirect stays visible to the test.</summary>
+    public static HttpClient CreateClient(WebApplicationFactory<Program> factory, bool handleCookies = true)
+    {
+        return factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = BaseAddress,
+            AllowAutoRedirect = false,
+            HandleCookies = handleCookies
+        });
+    }
+}

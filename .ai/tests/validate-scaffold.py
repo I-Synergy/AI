@@ -261,6 +261,17 @@ def test_template_integrity():
              ([] if outputs == sorted(outputs) else ["manifest is not sorted by output"])
              + [f"duplicate output {o}" for o in set(outputs) if outputs.count(o) > 1])
 
+    canonical = ROOT / ".ai" / "skills" / "red-team-code-audit" / "library" / "paths" / "scanner-paths.txt"
+    security = TEMPLATE_ROOT / "files" / "tests" / "{ApplicationName}.Service.Tests" / "Security"
+    copy = security / "ScannerPaths.txt.txt"
+    c.verify("the scanner path list equals the canonical list in the red-team library",
+             [] if canonical.is_file() and copy.is_file() and canonical.read_bytes() == copy.read_bytes()
+             else ["copy the canonical scanner-paths.txt over the scaffold copy"])
+    problems = [] if any(security.glob("*Tests.cs.txt")) else ["no security test template found"]
+    problems += [f"{p.name}: lacks [TestCategory(\"Security\")]" for p in sorted(security.glob("*Tests.cs.txt"))
+                 if '[TestCategory("Security")]' not in read_text(p)]
+    c.verify("every security test template carries the Security category", problems)
+
     known = set(sc.FLAG_HELP) | set(sc.DATABASES)
     problems = [f"{e.template}: unknown flag {f}" for e in entries for f in e.when + e.when_any if f not in known]
     c.verify("every when/whenAny flag is known", problems)

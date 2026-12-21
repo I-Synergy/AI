@@ -94,7 +94,7 @@ name is the skill name (`/<skill-name>` invokes it explicitly).
 |-------|---------|
 | **code-reviewer** | SOLID/CQRS/architecture review with ISO/IEC 25010 finding attribution |
 | **pre-commit-review** | Review uncommitted or unpushed changes for likely pull request comments — two-sided contracts, cancellation and cleanup, side effects, tests, claims |
-| **red-team-code-audit** | Say "hack": runs the test library in `library/` first (scanner-probe test, AI setup scan), then attacks your own code, skills and AI config; the report has a coverage matrix with one result per catalogue ID, and each vulnerability gets severity, proof and fix |
+| **red-team-code-audit** | Say "hack": runs the test library in `library/` first (45 weakness classes: scaffold security tests, attack test templates, AI setup scan, known vulnerable packages, manual checks), then attacks your own code, skills and AI config; the report has a coverage matrix with one result per catalogue ID, and each vulnerability gets severity, proof and fix |
 | **unit-tester** | MSTest + Moq unit tests, Reqnroll BDD scenarios, per-slice test plans |
 | **playwright-tester** | Playwright E2E, accessibility and visual regression tests |
 | **performance-engineer** | Profiling, query and caching optimisation, response times |
@@ -259,7 +259,7 @@ See `.ai/reference/tokens.md` for complete definitions.
 - offers optional projects: an Aspire AppHost (`apphost`), a MAUI head for Windows, Android and Apple (`maui`), a plain-Razor web head (`web`) and a SQLite device store (`sqlite-device`);
 - regenerates its Kiota client from the API's OpenAPI document on every Debug build of `Service.Api`;
 - ships one sample entity (`Item` by default) with handlers, endpoints, client code and tests, so it builds before you write any code;
-- ships a scanner-probe test (`tests/{ApplicationName}.Service.Tests/Security/ScannerProbeTests.cs`, category `Security`) that requests about 100 common bot and scanner paths (secret files, framework leftovers, admin consoles, backups, traversal strings) in Development and Production, and fails on any success, server error or version or stack-trace disclosure; the path list is `Security/ScannerPaths.txt`, and the category fails when it finds no tests;
+- ships security tests (`tests/{ApplicationName}.Service.Tests/Security/`, category `Security`): a probe of more than 240 bot and scanner paths from `Security/ScannerPaths.txt` in Development and Production, rate-limit path variants, malformed bodies, undefined enum values, anonymous access to every endpoint, mass assignment and cross-origin access;
 - starts safely by default: the AppHost declares no external endpoints, no authentication scheme is registered, and `EnsureSecureStartup()` refuses to start outside Development unless a default authorization policy or `Security:AllowAnonymous=true` is set;
 - rate limits every route through one named, per-caller policy (`RateLimits.Api`: 1000 requests per minute, `429` with `Retry-After`), and the web head has no limiter;
 - serves the OpenAPI document and applies migrations at startup in Development only; elsewhere a deployment step runs a migration bundle under a schema-owner identity, and the API connects with a data-only role;
@@ -590,10 +590,11 @@ Edit `.ai/session-context.md` to establish your project's initial state.
     │   └── red-team-code-audit/
     │       ├── SKILL.md             # Mandatory test library run first, then the attacker review; coverage matrix in the report
     │       └── library/             # Test library (run by the audit, never fetched live)
-    │           ├── catalog.md       # One row per check (RT-NNN): what it proves, example attack, template, status
-    │           ├── sources.json     # Pinned external sources (name, version, date, licence, subset)
+    │           ├── catalog.md       # One row per check (RT-NNN): what it proves, example attack, template or script, status
+    │           ├── sources.json     # External sources (name, version, date, licence) and the review date of the catalogue
+    │           ├── dotnet/          # Attack test templates (*.cs.txt) the audit fills in per application, with README.md
     │           ├── paths/           # scanner-paths.txt (canonical list) and README.md (format rules)
-    │           └── scripts/         # ai-setup-scan.py (deterministic AI config checks), refresh-sources.py (manual, reviewed diff)
+    │           └── scripts/         # ai-setup-scan.py (AI config checks), dependency-audit.py (known vulnerable packages), refresh-sources.py (review date; manual refresh with reviewed diff)
     ├── checklists/
     │   └── pre-submission.md        # Quality gate — run before completing any task
     ├── project/                     # CUSTOMIZE THESE FOR YOUR PROJECT

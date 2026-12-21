@@ -2,20 +2,25 @@
 
 `scanner-paths.txt` is the list of paths that the scanner-probe check (catalogue row RT-001) requests. The scaffold test
 `ScannerProbeTests` sends a request for each path and expects 404, 401 or 403, never a success, a server error or a
-response that discloses the server or its stack. The same list is used by the live probe, when it exists.
+response that discloses a server version, a framework header or a stack trace. A `Server` header with only the product
+name (Kestrel's default) is accepted. The same list is used by the live probe, when it exists.
 
 ## Format
 
 - **One path per line**, a plain URL path that starts with `/` and contains no whitespace. The test fails when a line
-  breaks either rule. Keep percent-encoding exactly as written; the test sends the path as it stands.
+  breaks either rule. Keep percent-encoding exactly as written. The test sends the path byte for byte to a real
+  Kestrel listener on the loopback address and checks that the listener received it unchanged.
 - **Comments are whole lines.** A line whose first non-blank character is `#` is a comment, and blank lines are ignored.
   A trailing comment after a path (`/admin # reason`) is not a comment: the path then contains whitespace and the test
   fails. Put every comment on its own line.
 - **Headings** are `#` comment lines that group the list by class (secrets, other stacks, admin surfaces, backups,
   traversal, and so on). Add a heading when you add a group; do not reorder paths just to tidy them.
-- **Minimum size.** The test requires at least 50 paths, so an emptied or truncated list fails rather than passing.
+- **Paths that the server itself refuses are not listed.** Kestrel answers a path such as `/x%00` with 400 before the
+  application runs, so it would test nothing here.
+- **Minimum size.** The test requires at least 150 paths, so an emptied or truncated list fails rather than passing.
 - **Public paths are not listed.** `/`, `/health` and the OpenAPI document are served by design and stay out of the list.
-  The header of the file says so.
+  The OpenAPI document is public in Development only: `ScannerProbeTests` requests it separately in Production, where it
+  must not be served.
 
 ## Where the list lives
 

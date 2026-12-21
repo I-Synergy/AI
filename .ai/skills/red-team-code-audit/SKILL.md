@@ -23,12 +23,15 @@ If the user names no target, audit the current repository.
 ## Test library (mandatory)
 Run this before "Think like an attacker". The catalogue is the only check list this skill uses.
 1. Read `library/catalog.md`. Its status values and coverage-matrix rule apply to the report.
-2. Run every entry whose status is Available:
-   - **RT-001 (scanner probe):** `dotnet test <Service.Tests project> --filter "TestCategory=Security"` with `MSBUILDDISABLENODEREUSE=1` and `-nodeReuse:false`. Never pass `--nologo`. If the target has no `Security/ScannerProbeTests.cs`, record a Medium finding and propose the test generated from `.ai/reference/templates/solution/files/tests/{ApplicationName}.Service.Tests/Security/ScannerProbeTests.cs.txt`. Do not write a test of your own.
-   - **RT-012 (AI setup scan):** `python .ai/skills/red-team-code-audit/library/scripts/ai-setup-scan.py`.
-3. Record every other entry as `Not run (reason)`, unless you test it by hand and record the evidence.
-4. Never fetch external lists during an audit. `library/sources.json` is pinned. A refresh is a human action through `library/scripts/refresh-sources.py`, and its diff is reviewed before it is committed.
-5. Then continue with "Think like an attacker" for what the catalogue does not cover.
+2. Check the age of the catalogue: `python .ai/skills/red-team-code-audit/library/scripts/refresh-sources.py --check` (offline). When it reports the review as overdue, record a Low finding: newer weakness classes may be missing.
+3. Run every entry whose status is Available:
+   - **Scaffold tests (the rows that name a `Security/` test):** work from the solution folder, because its `global.json` selects the test platform. Set `MSBUILDDISABLENODEREUSE=1`, build with `dotnet build <Service.Tests project> -nodeReuse:false`, then run `dotnet test <Service.Tests project> --no-build --filter "TestCategory=Security" --minimum-expected-tests 1`. Never pass `--nologo`, and never pass `-nodeReuse:false` to `dotnet test`: the test platform rejects it and runs nothing. For each missing test, record a Medium finding and propose the test generated from `.ai/reference/templates/solution/files/tests/{ApplicationName}.Service.Tests/Security/`. Do not write a test of your own.
+   - **RT-012 (AI setup scan):** `python .ai/skills/red-team-code-audit/library/scripts/ai-setup-scan.py --root <target>`.
+   - **RT-030 (known vulnerable dependencies):** restore the target, then `python .ai/skills/red-team-code-audit/library/scripts/dependency-audit.py --root <target>`. It asks the package sources configured in the target for current advisories, so package names and versions go to those sources. Exit code 2 is `Not run`, never `Pass`.
+4. For every entry whose status is Template and that applies to the target, copy the template to the audit folder, fill in its marked section and run it. `library/dotnet/README.md` says what to fill in and when a row is N/A. Read the number of skipped tests: an Inconclusive test is `Not run`, even when the runner prints "Passed!".
+5. For every entry whose status is Manual, and for every part marked "by hand", follow the procedure in the row and record the evidence. Record what you did not do as `Not run (reason)`.
+6. Never fetch external lists during an audit; the advisory lookup of RT-030 is the only online step. `library/sources.json` records the sources and versions. A refresh is a human action through `library/scripts/refresh-sources.py --refresh`, and its diff is reviewed before it is committed.
+7. Then continue with "Think like an attacker" for what the catalogue does not cover.
 
 ## Process
 1. **Map the attack surface.** Entry points (HTTP endpoints, message handlers, file and CLI input), authentication and authorization, data stores, external calls, secrets and configuration, build and CI.
@@ -111,7 +114,7 @@ Then the coverage matrix, with one row for every catalogue ID in `library/catalo
 | Catalogue ID | Result | Evidence or reason |
 |--------------|--------|--------------------|
 
-Result is `Pass`, `Fail`, `N/A (reason)` or `Not run (reason)`. A report without the complete matrix is invalid.
+Result is `Pass`, `Fail`, `N/A (reason)` or `Not run (reason)`. A report without the complete matrix is invalid. State the review date of the catalogue (`reviewedOn` in `library/sources.json`) above the matrix, and never call a target secure because the matrix is complete.
 
 Then one section per finding:
 - **Description:** what is wrong and where (file and line).

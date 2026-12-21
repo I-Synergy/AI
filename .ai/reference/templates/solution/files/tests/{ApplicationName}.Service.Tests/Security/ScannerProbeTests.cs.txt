@@ -1,15 +1,12 @@
 using System.Net;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using {ApplicationName}.Service.Api.Extensions;
 
 namespace {ApplicationName}.Service.Tests.Security;
 
 /// <summary>
 /// Probes the API the way internet scanners and bots do: requests for secret files, framework leftovers, admin
 /// consoles, backups and path-traversal strings. Every such path must be answered with 404, 401 or 403, never with
-/// a success, a server error, or a response that discloses the server or its stack.
+/// a success, a server error, or a response that discloses a server version, a framework header or a stack trace.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -21,8 +18,9 @@ namespace {ApplicationName}.Service.Tests.Security;
 /// A suite that reports zero Security tests has not run this check: the category is the gate.
 /// </para>
 /// <para>
-/// Each environment gets its own factory. The Production run sets <c>Security:AllowAnonymous</c> the same way
-/// <see cref="StartupGuardTests"/> does, so the host starts without a fallback policy.
+/// The requests go to a real Kestrel listener on the loopback address (see <see cref="SecurityTestHost"/>). Each path
+/// is sent byte for byte as written, so the client does not normalise a traversal string, and the Server header is the
+/// one Kestrel sends. The product name alone ("Kestrel") is accepted; a version is not. A reverse proxy in front of a deployment can still add or change headers.
 /// </para>
 /// </remarks>
 [TestClass]
@@ -32,7 +30,7 @@ public sealed class ScannerProbeTests
     private const string PathListFileName = "ScannerPaths.txt";
 
     /// <summary>The list must hold at least this many paths, so that emptying or truncating the file cannot pass silently.</summary>
-    private const int MinimumPathCount = 50;
+    private const int MinimumPathCount = 150;
 
     /// <summary>The number of sequential unknown-path requests in the burst test.</summary>
     private const int BurstRequestCount = 200;
@@ -42,6 +40,15 @@ public sealed class ScannerProbeTests
         HttpStatusCode.NotFound,
         HttpStatusCode.Unauthorized,
         HttpStatusCode.Forbidden
+    ];
+
+    private static readonly string[] OpenApiPaths =
+    [
+        "/openapi",
+        "/openapi/v1.json",
+        "/openapi/v1.yaml",
+        "/OPENAPI/v1.json",
+        "/openapi/v1.json/"
     ];
 
     private static readonly string[] DisclosedHeaderNames =
@@ -63,10 +70,11 @@ public sealed class ScannerProbeTests
     {
         // Arrange
         var paths = LoadScannerPaths();
-        await using var factory = CreateFactory("Development");
+        using var client = SecurityTestHost.StartListener("Development", out var factory);
+        await using var host = factory;
 
         // Act
-        var violations = await CollectStatusViolationsAsync(factory, paths);
+        var violations = await CollectStatusViolationsAsync(client, paths);
 
         // Assert: every offending path is listed, so one run shows the complete picture.
         Assert.AreEqual(0, violations.Count, BuildMessage("Development", violations));
@@ -77,14 +85,28 @@ public sealed class ScannerProbeTests
     {
         // Arrange
         var paths = LoadScannerPaths();
-        await using var factory = CreateFactory("Production", builder =>
-            builder.UseSetting(StartupGuardExtensions.AllowAnonymousKey, "true"));
+        using var client = SecurityTestHost.StartListener("Production", out var factory);
+        await using var host = factory;
 
         // Act
-        var violations = await CollectStatusViolationsAsync(factory, paths);
+        var violations = await CollectStatusViolationsAsync(client, paths);
 
         // Assert
         Assert.AreEqual(0, violations.Count, BuildMessage("Production", violations));
+    }
+
+    [TestMethod]
+    public async Task Production_OpenApiDocument_IsNotServed()
+    {
+        // Arrange: Development serves the document by design, so these paths are not in the shared list.
+        using var client = SecurityTestHost.StartListener("Production", out var factory);
+        await using var host = factory;
+
+        // Act
+        var violations = await CollectStatusViolationsAsync(client, OpenApiPaths);
+
+        // Assert
+        Assert.AreEqual(0, violations.Count, BuildMessage("OpenAPI document in Production", violations));
     }
 
     [TestMethod]
@@ -92,11 +114,11 @@ public sealed class ScannerProbeTests
     {
         // Arrange
         var paths = LoadScannerPaths();
-        await using var factory = CreateFactory("Production", builder =>
-            builder.UseSetting(StartupGuardExtensions.AllowAnonymousKey, "true"));
+        using var client = SecurityTestHost.StartListener("Production", out var factory);
+        await using var host = factory;
 
         // Act
-        var violations = await CollectDisclosureViolationsAsync(factory, paths);
+        var violations = await CollectDisclosureViolationsAsync(client, paths);
 
         // Assert
         Assert.AreEqual(0, violations.Count, BuildMessage("Disclosure", violations));
@@ -124,8 +146,8 @@ public sealed class ScannerProbeTests
     public async Task UnknownPathBurst_ProducesNoServerErrors()
     {
         // Arrange
-        await using var factory = CreateFactory("Development");
-        using var client = factory.CreateClient();
+        using var client = SecurityTestHost.StartListener("Development", out var factory);
+        await using var host = factory;
         var serverErrors = new List<string>();
 
         // Act: sequential requests, the way a scanner hammers one host.
@@ -141,15 +163,6 @@ public sealed class ScannerProbeTests
         Assert.AreEqual(0, serverErrors.Count, "Server errors during the burst: " + string.Join(", ", serverErrors));
     }
 
-    private static WebApplicationFactory<Program> CreateFactory(string environment, Action<IWebHostBuilder>? configure = null)
-    {
-        return new CustomWebApplicationFactory().WithWebHostBuilder(builder =>
-        {
-            builder.UseEnvironment(environment);
-            configure?.Invoke(builder);
-        });
-    }
-
     private static IReadOnlyList<string> LoadScannerPaths()
     {
         var file = Path.Combine(AppContext.BaseDirectory, "Security", PathListFileName);
@@ -162,16 +175,15 @@ public sealed class ScannerProbeTests
     }
 
     private static async Task<List<string>> CollectStatusViolationsAsync(
-        WebApplicationFactory<Program> factory,
+        HttpClient client,
         IEnumerable<string> paths,
         CancellationToken cancellationToken = default)
     {
         var violations = new List<string>();
-        using var client = factory.CreateClient();
 
         foreach (var path in paths)
         {
-            using var response = await client.GetAsync(path, cancellationToken);
+            using var response = await SecurityTestHost.GetRawAsync(client, path, cancellationToken: cancellationToken);
 
             if (!AllowedStatusCodes.Contains(response.StatusCode))
                 violations.Add(path + " -> " + (int)response.StatusCode);
@@ -181,16 +193,15 @@ public sealed class ScannerProbeTests
     }
 
     private static async Task<List<string>> CollectDisclosureViolationsAsync(
-        WebApplicationFactory<Program> factory,
+        HttpClient client,
         IEnumerable<string> paths,
         CancellationToken cancellationToken = default)
     {
         var violations = new List<string>();
-        using var client = factory.CreateClient();
 
         foreach (var path in paths)
         {
-            using var response = await client.GetAsync(path, cancellationToken);
+            using var response = await SecurityTestHost.GetRawAsync(client, path, cancellationToken: cancellationToken);
 
             foreach (var headerName in DisclosedHeaderNames)
             {

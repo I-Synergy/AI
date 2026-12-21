@@ -1,0 +1,174 @@
+using System.Net.Http.Headers;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+namespace {ApplicationName}.Service.Tests.Audit;
+
+/// <summary>
+/// RT-028. Pages and API answers carry the headers that limit an attack in the browser, and cookies are not readable by
+/// script, not sent over HTTP and not sent by other sites.
+/// </summary>
+/// <remarks>
+/// Headers that a proxy or Front Door adds are not visible here. When the application relies on that, check the public
+/// address by hand.
+/// </remarks>
+[TestClass]
+[TestCategory("Security")]
+public sealed class SecurityHeadersTests
+{
+    // ===== FILL IN: start =====
+    /// <summary>Requests that return a page: the home page, the sign-in page and an error page.</summary>
+    private static readonly AttackRequest[] Pages = [];
+
+    /// <summary>Requests that return data.</summary>
+    private static readonly AttackRequest[] ApiRequests = [];
+
+    /// <summary>Runs the flows that set cookies (sign-in, language choice) and returns the answers.</summary>
+    private static readonly Func<HttpClient, Task<IReadOnlyList<HttpResponseMessage>>>? CookieFlows = null;
+
+    /// <summary>Cookies that script must read by design, for example an anti-forgery request token. Give the reason in the report.</summary>
+    private static readonly string[] ScriptReadableCookies = [];
+    // ===== FILL IN: end =====
+
+    [TestMethod]
+    public async Task Pages_CarryTheSecurityHeaders()
+    {
+        // Arrange
+        var pages = FillIn.Required(Pages, nameof(Pages));
+        var violations = new List<string>();
+
+        await using var factory = AuditHost.CreateFactory();
+        using var client = AuditHost.CreateClient(factory);
+
+        // Act
+        foreach (var page in pages)
+        {
+            using var response = await page.SendAsync(client);
+            var policy = Header(response, "Content-Security-Policy");
+
+            CheckCommon(page, response, violations);
+
+            if (policy is null)
+                violations.Add(page + " has no Content-Security-Policy");
+            else
+                CheckPolicy(page, policy, violations);
+
+            if (policy?.Contains("frame-ancestors", StringComparison.OrdinalIgnoreCase) != true && Header(response, "X-Frame-Options") is null)
+                violations.Add(page + " can be framed by another site");
+
+            if (Header(response, "Referrer-Policy") is null)
+                violations.Add(page + " has no Referrer-Policy");
+        }
+
+        // Assert
+        Evidence.AssertNone(violations);
+    }
+
+    [TestMethod]
+    public async Task ApiAnswers_CarryTheSecurityHeaders()
+    {
+        // Arrange
+        var requests = FillIn.Required(ApiRequests, nameof(ApiRequests));
+        var violations = new List<string>();
+
+        await using var factory = AuditHost.CreateFactory();
+        using var client = AuditHost.CreateClient(factory);
+
+        // Act
+        foreach (var request in requests)
+        {
+            using var response = await request.SendAsync(client);
+            CheckCommon(request, response, violations);
+        }
+
+        // Assert
+        Evidence.AssertNone(violations);
+    }
+
+    [TestMethod]
+    public async Task Cookies_HaveTheSafeAttributes()
+    {
+        // Arrange
+        var run = FillIn.Required(CookieFlows, nameof(CookieFlows));
+        var violations = new List<string>();
+
+        await using var factory = AuditHost.CreateFactory();
+        using var client = AuditHost.CreateClient(factory, handleCookies: false);
+
+        // Act
+        var responses = await run(client);
+        var cookies = responses
+            .SelectMany(response => response.Headers.TryGetValues("Set-Cookie", out var values) ? values : [])
+            .ToList();
+
+        Assert.AreNotEqual(0, cookies.Count, "The flows set no cookie, so this test proves nothing.");
+
+        foreach (var cookie in cookies)
+        {
+            var parts = cookie.Split(';', StringSplitOptions.TrimEntries);
+            var name = parts[0].Split('=')[0];
+            var attributes = parts.Skip(1).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            if (!attributes.Contains("Secure"))
+                violations.Add("cookie " + name + " is not Secure");
+
+            if (!attributes.Contains("HttpOnly") && !ScriptReadableCookies.Contains(name))
+                violations.Add("cookie " + name + " is not HttpOnly");
+
+            if (!attributes.Contains("SameSite=Lax") && !attributes.Contains("SameSite=Strict"))
+                violations.Add("cookie " + name + " has no SameSite=Lax or Strict");
+        }
+
+        foreach (var response in responses)
+            response.Dispose();
+
+        // Assert
+        Evidence.AssertNone(violations);
+    }
+
+    private static void CheckCommon(AttackRequest request, HttpResponseMessage response, List<string> violations)
+    {
+        if (!string.Equals(Header(response, "X-Content-Type-Options"), "nosniff", StringComparison.OrdinalIgnoreCase))
+            violations.Add(request + " has no X-Content-Type-Options: nosniff");
+
+        var maximumAge = Header(response, "Strict-Transport-Security")?.Split(';', StringSplitOptions.TrimEntries)
+            .Select(part => part.Split('='))
+            .FirstOrDefault(part => part.Length == 2 && part[0].Equals("max-age", StringComparison.OrdinalIgnoreCase))?[1].Trim('"');
+
+        if (!long.TryParse(maximumAge, out var seconds) || seconds < TimeSpan.SecondsPerDay * 30)
+            violations.Add(request + " has no Strict-Transport-Security of at least 30 days");
+    }
+
+    private static void CheckPolicy(AttackRequest page, string policy, List<string> violations)
+    {
+        var directives = policy.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Select(directive => directive.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            .GroupBy(parts => parts[0], StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.First().Skip(1).ToList(), StringComparer.OrdinalIgnoreCase);
+
+        if (!directives.TryGetValue("script-src", out var sources) && !directives.TryGetValue("default-src", out sources))
+        {
+            violations.Add(page + " has a Content-Security-Policy that does not limit scripts");
+            return;
+        }
+
+        // Browsers ignore 'unsafe-inline' when a nonce or a hash is present.
+        var hasNonceOrHash = sources.Any(source =>
+            source.StartsWith("'nonce-", StringComparison.Ordinal) || source.StartsWith("'sha", StringComparison.Ordinal));
+
+        if (sources.Contains("'unsafe-inline'") && !hasNonceOrHash)
+            violations.Add(page + " allows inline scripts in its Content-Security-Policy");
+
+        if (sources.Any(source => source is "*" or "https:" or "http:" or "data:"))
+            violations.Add(page + " allows scripts from any host in its Content-Security-Policy");
+    }
+
+    private static string? Header(HttpResponseMessage response, string name)
+    {
+        return Find(response.Headers, name) ?? Find(response.Content.Headers, name);
+
+        static string? Find(HttpHeaders headers, string name)
+        {
+            return headers.TryGetValues(name, out var values) ? string.Join(", ", values) : null;
+        }
+    }
+}

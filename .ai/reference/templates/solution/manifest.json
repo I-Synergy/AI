@@ -1236,6 +1236,31 @@
     "when": []
   },
   {
+    "template": "files/tests/{ApplicationName}.Service.Tests/Security/AnonymousAccessTests.cs.txt",
+    "output": "tests/{ApplicationName}.Service.Tests/Security/AnonymousAccessTests.cs",
+    "when": []
+  },
+  {
+    "template": "files/tests/{ApplicationName}.Service.Tests/Security/CrossOriginTests.cs.txt",
+    "output": "tests/{ApplicationName}.Service.Tests/Security/CrossOriginTests.cs",
+    "when": []
+  },
+  {
+    "template": "files/tests/{ApplicationName}.Service.Tests/Security/MalformedInputTests.cs.txt",
+    "output": "tests/{ApplicationName}.Service.Tests/Security/MalformedInputTests.cs",
+    "when": []
+  },
+  {
+    "template": "files/tests/{ApplicationName}.Service.Tests/Security/MassAssignmentTests.cs.txt",
+    "output": "tests/{ApplicationName}.Service.Tests/Security/MassAssignmentTests.cs",
+    "when": []
+  },
+  {
+    "template": "files/tests/{ApplicationName}.Service.Tests/Security/RateLimitVariantTests.cs.txt",
+    "output": "tests/{ApplicationName}.Service.Tests/Security/RateLimitVariantTests.cs",
+    "when": []
+  },
+  {
     "template": "files/tests/{ApplicationName}.Service.Tests/Security/ScannerPaths.txt.txt",
     "output": "tests/{ApplicationName}.Service.Tests/Security/ScannerPaths.txt",
     "when": []
@@ -1243,6 +1268,16 @@
   {
     "template": "files/tests/{ApplicationName}.Service.Tests/Security/ScannerProbeTests.cs.txt",
     "output": "tests/{ApplicationName}.Service.Tests/Security/ScannerProbeTests.cs",
+    "when": []
+  },
+  {
+    "template": "files/tests/{ApplicationName}.Service.Tests/Security/SecurityTestHost.cs.txt",
+    "output": "tests/{ApplicationName}.Service.Tests/Security/SecurityTestHost.cs",
+    "when": []
+  },
+  {
+    "template": "files/tests/{ApplicationName}.Service.Tests/Security/UndefinedEnumTests.cs.txt",
+    "output": "tests/{ApplicationName}.Service.Tests/Security/UndefinedEnumTests.cs",
     "when": []
   },
   {

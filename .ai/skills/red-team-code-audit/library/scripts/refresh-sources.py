@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-refresh-sources.py - HUMAN-RUN ONLY. Never run by an audit, a hook, CI or an agent.
+refresh-sources.py - checks the source manifest (offline) and helps a person refresh it.
+
+--check is offline and read-only, so an audit may run it. --refresh is HUMAN-RUN ONLY:
+never run it from an audit, a hook, CI or an agent.
 
 Checks and refreshes the external wordlist sources of the red-team library
 (library/sources.json). Refreshing is a supply-chain step: a person reviews the
@@ -9,7 +12,10 @@ diff and commits the result. This script never writes sources.json or the
 subset files (scanner-paths.txt) and never modifies a tracked file.
 
 Manifest (library/sources.json), schema 1:
-  {"schema": 1, "sources": [ {
+  {"schema": 1,
+   "reviewedOn": "2026-12-18",           optional YYYY-MM-DD: the date a person last compared
+                                         the catalogue with its sources
+   "sources": [ {
       "name": "seclists-paths",          unique, non-empty
       "kind": "wordlist" | "checklist" | "reference",
       "url": "https://...",
@@ -35,6 +41,9 @@ Modes
   --check (default)  Offline. Validates the manifest and prints a table of
                      sources with pinnedVersion and retrievedOn. Sources that
                      are unpinned or older than 180 days are flagged as WARN.
+                     Prints "WARN catalogue review overdue" when reviewedOn is
+                     absent or older than 90 days. Warnings do not change the
+                     exit code; an audit reports the overdue line as a finding.
                      Exit 1 only when the manifest is invalid.
   --refresh NAME     Fetches the URL of one wordlist source over HTTPS only
                      (no redirect to another host, 5 MB cap, 30 s timeout, no
@@ -92,6 +101,7 @@ DEFAULT_SUBSET = "scanner-paths.txt"
 UNPINNED_VALUES = (None, "", "unpinned")
 SHA_RX = re.compile(r"^[0-9a-f]{64}$")
 MAX_AGE_DAYS = 180
+MAX_REVIEW_AGE_DAYS = 90
 MAX_BYTES = 5 * 1024 * 1024
 TIMEOUT_SECONDS = 30
 USER_AGENT = "redteam-library-refresh"
@@ -107,6 +117,13 @@ def validate_manifest(manifest):
         return ["manifest is not a JSON object"]
     if manifest.get("schema") != SCHEMA:
         errors.append(f"schema must be {SCHEMA}")
+    reviewed = manifest.get("reviewedOn")
+    if reviewed is not None:
+        try:
+            if datetime.date.fromisoformat(reviewed) > datetime.date.today():
+                errors.append("reviewedOn must not be in the future")
+        except (TypeError, ValueError):
+            errors.append("reviewedOn must be a YYYY-MM-DD date or null")
     sources = manifest.get("sources")
     if not isinstance(sources, list) or not sources:
         return errors + ["sources must be a non-empty list"]
@@ -156,6 +173,18 @@ def validate_manifest(manifest):
         if "subsetFile" in src and (not isinstance(src["subsetFile"], str) or not src["subsetFile"]):
             errors.append(f"{where}: subsetFile must be a non-empty path")
     return errors
+
+
+def review_warning(manifest, today):
+    """Return the overdue line for a valid manifest, or None when the catalogue review is recent."""
+    reviewed = manifest.get("reviewedOn")
+    if reviewed is None:
+        return "WARN catalogue review overdue: no reviewedOn date is recorded in sources.json"
+    age = (today - datetime.date.fromisoformat(reviewed)).days
+    if age > MAX_REVIEW_AGE_DAYS:
+        return (f"WARN catalogue review overdue: last reviewed on {reviewed}, {age} days ago "
+                f"(maximum {MAX_REVIEW_AGE_DAYS})")
+    return None
 
 
 def source_flags(src, today):
@@ -295,6 +324,7 @@ def refresh(name, manifest):
 def good_manifest():
     return {
         "schema": 1,
+        "reviewedOn": datetime.date.today().isoformat(),
         "sources": [{
             "name": "example-wordlist",
             "kind": "wordlist",
@@ -326,6 +356,10 @@ def run_self_test():
     # Each mutation receives a fresh copy of the manifest and edits it in place.
     bad_cases = {
         "schema 2": lambda m: m.__setitem__("schema", 2),
+        "bad reviewedOn": lambda m: m.__setitem__("reviewedOn", "18-12-2026"),
+        "bad reviewedOn type": lambda m: m.__setitem__("reviewedOn", 20261218),
+        "reviewedOn in the future": lambda m: m.__setitem__(
+            "reviewedOn", (datetime.date.today() + datetime.timedelta(days=2)).isoformat()),
         "no sources": lambda m: m.__setitem__("sources", []),
         "missing fetchedAtAuditTime": lambda m: m["sources"][0].pop("fetchedAtAuditTime"),
         "license not allowed": lambda m: m["sources"][0].__setitem__("license", "WTFPL"),
@@ -378,6 +412,17 @@ def run_self_test():
     expect("source older than 180 days is flagged",
            any("older than" in f for f in source_flags(old["sources"][0], today)))
 
+    no_review = copy.deepcopy(base)
+    no_review.pop("reviewedOn")
+    expect("manifest without reviewedOn is valid", validate_manifest(no_review) == [])
+    expect("missing reviewedOn is overdue", "review overdue" in (review_warning(no_review, today) or ""))
+    expect("review of today is not overdue", review_warning(base, today) is None)
+    for days, overdue in ((90, False), (91, True)):
+        aged = copy.deepcopy(base)
+        aged["reviewedOn"] = (today - datetime.timedelta(days=days)).isoformat()
+        expect(f"review {days} days ago is {'overdue' if overdue else 'not overdue'}",
+               (review_warning(aged, today) is not None) == overdue)
+
     expect("pinned, hashed, fresh source has no flags",
            source_flags(base["sources"][0], today) == [])
 
@@ -400,9 +445,9 @@ def run_self_test():
 
 def main(argv=None):
     parser = argparse.ArgumentParser(
-        description=("HUMAN-RUN ONLY. Checks the red-team source manifest (default, offline) or, with "
-                     "--refresh NAME, fetches one wordlist source and shows a diff. Never writes sources.json "
-                     "or scanner-paths.txt and never runs in an audit, hook or CI."))
+        description=("Checks the red-team source manifest and the catalogue review date (default, offline) or, with "
+                     "--refresh NAME, fetches one wordlist source and shows a diff. --refresh is HUMAN-RUN ONLY: never "
+                     "in an audit, hook or CI. Never writes sources.json or scanner-paths.txt."))
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--check", action="store_true", help="offline manifest check (default)")
     group.add_argument("--refresh", metavar="NAME", help="HUMAN-RUN ONLY: fetch one wordlist source and show a diff")
@@ -434,6 +479,9 @@ def main(argv=None):
     print_table(manifest["sources"], today)
     warnings = sum(1 for src in manifest["sources"] if source_flags(src, today))
     print()
+    overdue = review_warning(manifest, today)
+    if overdue:
+        print(overdue)
     print(f"Manifest valid. {len(manifest['sources'])} sources, {warnings} with warnings.")
     return 0
 
