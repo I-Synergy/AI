@@ -701,7 +701,7 @@ All code and design work is delegated to specialized subagents — the main conv
 | `ui-tester` | Playwright E2E tests, accessibility checks, visual regression |
 | `writer` | XML docs, READMEs, ADRs, technical prose |
 
-Each agent's `model:` frontmatter in `.ai/agents/` carries the tier alias (`sonnet` or `haiku`); the concrete model bound to that tier is chosen by the backend runtime outside this repository.
+Each agent's `model:` frontmatter in `.ai/agents/` carries the tier alias (`opus`, `sonnet` or `haiku`); the concrete model bound to that tier is chosen by the backend runtime outside this repository.
 
 Agents are defined in `.ai/agents/`. The nine specialist agents carry `runAs: subagent`; `orchestrator` does not, because it is the Copilot entry point and not a delegation target. `orchestrator` also carries no `agents:` list: the inventory belongs to the project, so an agent installed from another source is available to it, and an upgrade never writes the template's list back over yours. Every tool reads them through a folder-level junction (`.claude/agents/`, `.github/agents/`). Each agent body starts with a "Before starting, read:" list of the skills and rules it needs. Copilot ignores the Claude-only `skills:` frontmatter, so that list is what carries the rules into Copilot's delegated agents. Designers and UI developers self-test with Playwright before handoff.
 
