@@ -281,10 +281,7 @@ public class WebhookProcessor(
     public async Task<bool> StoreWebhookAsync(ExternalServiceWebhookPayload payload, CancellationToken cancellationToken)
     {
         // De-duplicate on the sender's event id: a retry of an event already received or processed is not stored again
-        var seen = await dataContext.PendingWebhooks.AnyAsync(w => w.EventId == payload.EventId, cancellationToken)
-            || await dataContext.ProcessedWebhooks.AnyAsync(w => w.EventId == payload.EventId, cancellationToken);
-
-        if (seen)
+        if (await WasReceivedAsync(payload.EventId, cancellationToken))
             return false;
 
         dataContext.PendingWebhooks.Add(new PendingWebhook
@@ -301,11 +298,19 @@ public class WebhookProcessor(
         }
         catch (DbUpdateException)
         {
-            // Two retries of one event raced past the check above. The unique index on PendingWebhooks.EventId
-            // admits one row, so the loser is a duplicate, not a failure. Configure that index in the entity mapping.
-            return false;
+            // Two retries of one event can race past the check above. The unique index on PendingWebhooks.EventId
+            // admits one row, so the loser finds the event stored. Configure that index in the entity mapping.
+            if (await WasReceivedAsync(payload.EventId, cancellationToken))
+                return false;
+
+            // Any other database error is a failure: it is not acknowledged, so the sender retries the event
+            throw;
         }
     }
+
+    private async Task<bool> WasReceivedAsync(string eventId, CancellationToken cancellationToken) =>
+        await dataContext.PendingWebhooks.AnyAsync(w => w.EventId == eventId, cancellationToken)
+        || await dataContext.ProcessedWebhooks.AnyAsync(w => w.EventId == eventId, cancellationToken);
 
     public async Task ProcessWebhookAsync(ExternalServiceWebhookPayload payload)
     {
