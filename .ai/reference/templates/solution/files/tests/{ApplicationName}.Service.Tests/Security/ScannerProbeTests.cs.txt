@@ -20,7 +20,8 @@ namespace {ApplicationName}.Service.Tests.Security;
 /// <para>
 /// The requests go to a real Kestrel listener on the loopback address (see <see cref="SecurityTestHost"/>). Each path
 /// is sent byte for byte as written, so the client does not normalise a traversal string, and the Server header is the
-/// one Kestrel sends. The product name alone ("Kestrel") is accepted; a version is not. A reverse proxy in front of a deployment can still add or change headers.
+/// one Kestrel sends. <see cref="ResponseHeaderTests"/> verifies that there is no such header. A reverse proxy in front of a deployment can
+/// still add or change headers.
 /// </para>
 /// </remarks>
 [TestClass]

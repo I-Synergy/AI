@@ -632,16 +632,18 @@ python .ai/scripts/upgrade-template.py --source /path/to/template --target /path
 # Review each diff interactively:
 # [a]ccept  [s]kip  [q]uit
 
-# Or run non-interactively in CI (new files are copied, changed files are skipped):
+# Or run non-interactively in CI (changed files are skipped; new workflows and scripts are listed, not added,
+# unless you pass --allow-new-scripts):
 python .ai/scripts/upgrade-template.py --source /path/to/template --target /path/to/YourProject --non-interactive
 ```
 
 The same script installs the template into a project that has none of it — any
-template-owned path the target lacks is reported as `ADDED` and copied.
+template-owned path the target lacks is reported as `ADDED`. New workflows, scripts and tests, and new
+skills and agents, are listed per group and copied after you approve them.
 
 #### What the script installs
 
-Template-owned paths are copied when missing and diffed when they differ:
+Template-owned paths are added when missing (see the approval above) and diffed when they differ:
 
 | Path | Notes |
 |---|---|

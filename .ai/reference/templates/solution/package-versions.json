@@ -234,7 +234,7 @@
   },
   {
     "id": "Microsoft.Testing.Extensions.TrxReport",
-    "version": "2.5.2",
+    "version": "2.5.3",
     "groups": [
       "tests"
     ]
@@ -280,6 +280,13 @@
     "groups": [
       "tests",
       "postgres"
+    ]
+  },
+  {
+    "id": "YamlDotNet",
+    "version": "18.1.2",
+    "groups": [
+      "apphost"
     ]
   }
 ]

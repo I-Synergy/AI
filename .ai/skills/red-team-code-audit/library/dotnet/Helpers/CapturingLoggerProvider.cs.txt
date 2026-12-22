@@ -6,11 +6,14 @@ namespace {ApplicationName}.Service.Tests.Audit;
 /// <summary>Keeps every log line in memory: the message, the structured values, the scopes and the exception.</summary>
 internal sealed class CapturingLoggerProvider : ILoggerProvider, ISupportExternalScope
 {
-    private readonly ConcurrentQueue<string> _lines = new();
+    private readonly ConcurrentQueue<Entry> _entries = new();
     private IExternalScopeProvider _scopes = new LoggerExternalScopeProvider();
 
-    /// <summary>The captured lines, each prefixed with its category.</summary>
-    public IReadOnlyList<string> Lines => [.. _lines];
+    /// <summary>One captured line: its level, its category and everything that was logged with it.</summary>
+    public sealed record Entry(LogLevel Level, string Category, string Text);
+
+    /// <summary>The captured lines.</summary>
+    public IReadOnlyList<Entry> Entries => [.. _entries];
 
     /// <inheritdoc />
     public ILogger CreateLogger(string categoryName)
@@ -56,13 +59,13 @@ internal sealed class CapturingLoggerProvider : ILoggerProvider, ISupportExterna
             Exception? exception,
             Func<TState, Exception?, string> formatter)
         {
-            var parts = new List<string> { category, formatter(state, exception), Describe(state) };
+            var parts = new List<string> { formatter(state, exception), Describe(state) };
             owner._scopes.ForEachScope((scope, list) => list.Add(Describe(scope)), parts);
 
             if (exception is not null)
                 parts.Add(exception.ToString());
 
-            owner._lines.Enqueue(string.Join(" | ", parts));
+            owner._entries.Enqueue(new Entry(logLevel, category, string.Join(" | ", parts)));
         }
     }
 }

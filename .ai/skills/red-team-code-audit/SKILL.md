@@ -57,6 +57,8 @@ Run these as well when the target contains .NET code. The search terms are start
 |------|------------|---------------|
 | Endpoint authorization | `MapGet`, `MapPost`, `[Authorize]`, `AllowAnonymous`, `RequireAuthorization` | Call each route without a token, with a low-privilege token and with another user's IDs |
 | Model binding | Endpoint or action parameters typed as entities | Post extra fields such as owner, tenant, role or price |
+| Database connection | `SSL Mode`, `Encrypt`, `Trust Server Certificate`, `UseNpgsql`, `UseSqlServer` | Offer no TLS, or another certificate, between the application and the database |
+| Rate limits behind a proxy | `UseForwardedHeaders`, `KnownProxies`, `KnownIPNetworks`, `FORWARDEDHEADERS_ENABLED`, `RemoteIpAddress` | Claim another address per request, or use up a limit that all visitors share |
 | Raw SQL | `FromSqlRaw`, `ExecuteSqlRaw`, `SqlQueryRaw`, `CommandText` | Input that reaches a concatenated or interpolated SQL string |
 | Tenant filters | `IgnoreQueryFilters`, `HasQueryFilter` | Read or change another tenant's rows |
 | Deserialization | `BinaryFormatter`, `TypeNameHandling`, `Type.GetType` | A payload that names the type to create |

@@ -26,6 +26,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.IdentityModel.Tokens;
 using System.IdentityModel.Tokens.Jwt;
@@ -215,7 +216,12 @@ public record GetPostsQuery(
     int Page = 1,
     int PageSize = 20,
     string? Search = null,
-    bool? PublishedOnly = null);
+    bool? PublishedOnly = null)
+{
+    // Set by the controller from the token, never bound from the request
+    [BindNever]
+    public string? CallerId { get; init; }
+}
 
 public record GetPostByIdQuery(Guid Id);
 
@@ -413,7 +419,10 @@ public class GetPostsHandler
         _logger.LogInformation("Retrieving posts - Page: {Page}, PageSize: {PageSize}",
             page, pageSize);
 
-        var queryable = _session.Query<Post>();
+        // A draft is visible to its author only
+        var callerId = query.CallerId ?? string.Empty;
+        IQueryable<Post> queryable = _session.Query<Post>()
+            .Where(x => x.IsPublished || x.AuthorId == callerId);
 
         // Apply filters
         if (query.PublishedOnly == true)
@@ -498,7 +507,8 @@ public class AuthService
             }),
             Issuer = issuer,
             Audience = audience,
-            Expires = DateTime.UtcNow.AddHours(8),
+            // Short-lived: a stolen access token cannot be revoked. Renew it with a refresh token.
+            Expires = DateTime.UtcNow.AddMinutes(15),
             SigningCredentials = new SigningCredentials(
                 new SymmetricSecurityKey(secretKey),
                 SecurityAlgorithms.HmacSha256Signature)
@@ -531,10 +541,8 @@ public class PostsController : ControllerBase
     public async Task<ActionResult<PagedResult<PostResponse>>> GetAll(
         [FromQuery] GetPostsQuery query)
     {
-        // Anonymous callers see published posts only; drafts need an authenticated request
-        var scoped = User.Identity?.IsAuthenticated == true
-            ? query
-            : query with { PublishedOnly = true };
+        // The handler returns published posts plus the caller's own drafts
+        var scoped = query with { CallerId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value };
 
         var result = await _messageBus.InvokeAsync<PagedResult<PostResponse>>(scoped);
         return Ok(result);
@@ -548,8 +556,9 @@ public class PostsController : ControllerBase
         var query = new GetPostByIdQuery(id);
         var result = await _messageBus.InvokeAsync<PostResponse?>(query);
 
-        // Drafts are not disclosed to anonymous callers
-        if (result == null || (!result.IsPublished && User.Identity?.IsAuthenticated != true))
+        // A draft is a 404 for everyone except its author
+        var callerId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        if (result == null || (!result.IsPublished && result.AuthorId != callerId))
             return NotFound();
         return Ok(result);
     }
@@ -560,7 +569,10 @@ public class PostsController : ControllerBase
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<PostResponse>> Create([FromBody] CreatePostRequest request)
     {
-        var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? "unknown";
+        // No shared fallback id: callers without the claim would own each other's posts
+        if (User.FindFirst(ClaimTypes.NameIdentifier)?.Value is not { Length: > 0 } userId)
+            return Unauthorized();
+
         var userName = User.FindFirst(ClaimTypes.Name)?.Value ?? "Unknown User";
 
         var command = new CreatePostCommand(
@@ -583,7 +595,8 @@ public class PostsController : ControllerBase
         Guid id,
         [FromBody] UpdatePostRequest request)
     {
-        var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? "unknown";
+        if (User.FindFirst(ClaimTypes.NameIdentifier)?.Value is not { Length: > 0 } userId)
+            return Unauthorized();
 
         var command = new UpdatePostCommand(
             id,
@@ -610,7 +623,8 @@ public class PostsController : ControllerBase
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Delete(Guid id)
     {
-        var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? "unknown";
+        if (User.FindFirst(ClaimTypes.NameIdentifier)?.Value is not { Length: > 0 } userId)
+            return Unauthorized();
 
         var command = new DeletePostCommand(id, userId);
 

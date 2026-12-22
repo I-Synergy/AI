@@ -23,6 +23,7 @@ public sealed class UndefinedEnumTests
     [DataRow("\"-1\"")]
     [DataRow("\"NotAStatus\"")]
     [DataRow("\"Active, Archived\"")]
+    [DataRow("\"Draft,Active\"")]
     [DataRow("\"\"")]
     [DataRow("null")]
     [DataRow("true")]
@@ -46,6 +47,27 @@ public sealed class UndefinedEnumTests
         // Assert
         Assert.AreEqual(HttpStatusCode.BadRequest, response.StatusCode, "Status " + status + " was not refused.");
         Assert.AreEqual(before, after, "Status " + status + " changed the stored row.");
+    }
+
+    [TestMethod]
+    public async Task Update_WithoutAStatus_IsRefusedAndNotStored()
+    {
+        // Arrange
+        await using var factory = SecurityTestHost.CreateFactory("Production");
+        using var client = factory.CreateClient();
+        using var created = await client.PostAsJsonAsync("/{entities}", new { name = "Original" });
+        var id = await created.Content.ReadFromJsonAsync<Guid>();
+        using var activated = await client.PutAsJsonAsync("/{entities}", new { {entity}Id = id, name = "Original", status = "Active" });
+        Assert.AreEqual(HttpStatusCode.OK, activated.StatusCode);
+
+        // Act: a client that forgets the field must not reset the {entity} to its first state.
+        using var response = await client.PutAsJsonAsync("/{entities}", new { {entity}Id = id, name = "Changed" });
+        var stored = await client.GetFromJsonAsync<JsonElement>("/{entities}/" + id);
+
+        // Assert
+        Assert.AreEqual(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.AreEqual("Active", stored.GetProperty("status").GetString());
+        Assert.AreEqual("Original", stored.GetProperty("name").GetString());
     }
 
     [TestMethod]

@@ -87,7 +87,7 @@ git cat-file -e <parent>:<path/to/file.ts> && echo exists
 
 ```bash
 # TypeScript baseline -> one CJS bundle
-npx esbuild <entry>.ts --bundle --platform=node --format=cjs --outfile=out/baseline.cjs \
+npx esbuild@0.28.2 <entry>.ts --bundle --platform=node --format=cjs --outfile=out/baseline.cjs \
   --node-paths=<repo>/node_modules
 ```
 

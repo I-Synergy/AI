@@ -285,11 +285,11 @@ Copy {Domain}.{Entity} structure exactly - proven and working in production.
 
 **For the next session (Claude Code or GitHub Copilot) to read:**
 
-1. **Current Focus:** The red team library is extended to 45 classes on `feat/pre-commit-review` (commit 2f0cf76 plus uncommitted changes). See `.ai/completed/red-team-library-completion.md`. Next: Ismail reviews, then commit and publish.
-2. **Blockers:** Publishing waits for Ismail. Three small scaffold weaknesses need a decision (listed in the completed file).
-3. **Recent Decisions:** Catalogue lists are refreshed by a person, with a warning after 90 days; known vulnerable packages are looked up during the audit.
-4. **Patterns Changed:** None.
-5. **Written By:** Claude Code on 2026-12-21
+1. **Current Focus:** The template was audited with its own red team skill and every finding is fixed on `feat/pre-commit-review`. See `.ai/completed/template-audit-fixes.md`. Next: merge the pull request.
+2. **Blockers:** None.
+3. **Recent Decisions:** Generated hosts refuse to start outside Development without real `AllowedHosts`; forwarded headers are read only from configured proxies; the web head has its own rate limit; the upgrade script asks before it adds anything runnable; the red team catalogue has 47 classes.
+4. **Patterns Changed:** Critical rule 23 (startup guard, pipeline order, rate limiting).
+5. **Written By:** Claude Code on 2026-12-22
 
 **Example:**
 

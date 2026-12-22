@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace {ApplicationName}.Service.Tests.Audit;
 
@@ -15,9 +17,17 @@ internal static class AuditHost
 
     /// <summary>
     /// Settings the host needs to start as Production, for example a test connection string. Use test values only.
-    /// A scaffolded API without a fallback policy also needs <c>["Security:AllowAnonymous"] = "true"</c>.
+    /// A scaffolded API without a fallback policy also needs <c>["Security:AllowAnonymous"] = "true"</c>. When the
+    /// application limits its host names, add the host of <see cref="BaseAddress"/> to <c>AllowedHosts</c>.
     /// </summary>
     public static readonly Dictionary<string, string> ProductionSettings = [];
+
+    /// <summary>
+    /// Optional replacements inside the application, applied to every host: <c>TestSignIn.Use</c> when an external
+    /// identity provider signs users in, <c>SqliteStore.Use&lt;DataContext&gt;</c> for a store that runs SQL, or a fake
+    /// of an API that a page reads from.
+    /// </summary>
+    public static readonly Action<IServiceCollection>? TestServices = null;
     // ===== FILL IN: end =====
 
     /// <summary>Creates a host with its own store. Dispose it at the end of the test.</summary>
@@ -32,8 +42,24 @@ internal static class AuditHost
             foreach (var (key, value) in ProductionSettings)
                 builder.UseSetting(key, value);
 
+            if (TestServices is not null)
+                builder.ConfigureTestServices(TestServices);
+
             configure?.Invoke(builder);
         });
+    }
+
+    /// <summary>
+    /// Starts the host on a real Kestrel listener on a free loopback port. Use it for what the in-process server does
+    /// not show, such as the Server header. The connection is HTTP, so it shows no HSTS.
+    /// </summary>
+    public static HttpClient StartListener(WebApplicationFactory<Program> factory)
+    {
+        factory.UseKestrel(0);
+        factory.StartServer();
+
+        var handler = new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, UseProxy = false };
+        return new HttpClient(handler) { BaseAddress = factory.ClientOptions.BaseAddress };
     }
 
     /// <summary>Creates a client that never follows a redirect, so every redirect stays visible to the test.</summary>

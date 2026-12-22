@@ -27,7 +27,17 @@ public sealed class Delete{Entity}CommandHandler(
         }
 
         dataContext.{Entities}.Remove(entity);
-        var rowsAffected = await dataContext.SaveChangesAsync(cancellationToken);
+        int rowsAffected;
+
+        try
+        {
+            rowsAffected = await dataContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException exception)
+        {
+            // Another request deleted the row after it was read.
+            throw new ResourceNotFoundException("The {entity} was not found.", exception);
+        }
 
         if (rowsAffected == 0)
         {

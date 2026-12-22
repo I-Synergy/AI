@@ -451,7 +451,7 @@ message {Entity}Response {
 message Create{Entity}Request {
   string name = 1;
   double total_amount = 2;
-  string user_id = 3;
+  // No user_id: the server takes the caller from the token
 }
 
 message Create{Entity}Response {
@@ -473,11 +473,14 @@ message Update{Entity}Response {
 ```csharp
 // File: {ApplicationName}.{Entity}.Service/GrpcServices/{Entity}GrpcService.cs
 
+using System.Security.Claims;
 using Grpc.Core;
+using Microsoft.AspNetCore.Authorization;
 using {ApplicationName}.{Entity}.Service.Grpc;
 
 namespace {ApplicationName}.{Entity}.Service.GrpcServices;
 
+[Authorize]
 public sealed class {Entity}GrpcService : {Entity}Service.{Entity}ServiceBase
 {
     private readonly IQueryHandler<Get{Entity}ByIdQuery, {Entity}Response> _queryHandler;
@@ -498,8 +501,17 @@ public sealed class {Entity}GrpcService : {Entity}Service.{Entity}ServiceBase
         Get{Entity}Request request,
         ServerCallContext context)
     {
-        var query = new Get{Entity}ByIdQuery(Guid.Parse(request.{Entity}Id));
+        var callerId = GetCallerId(context);
+
+        if (!Guid.TryParse(request.{Entity}Id, out var {entity}Id))
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "Invalid {entity} id"));
+
+        var query = new Get{Entity}ByIdQuery({entity}Id);
         var result = await _queryHandler.HandleAsync(query, context.CancellationToken);
+
+        // Not found and not owned by the caller give the same answer, so ids cannot be probed
+        if (result is null || result.UserId != callerId)
+            throw new RpcException(new Status(StatusCode.NotFound, "{Entity} not found"));
 
         return new {Entity}Response
         {
@@ -517,6 +529,7 @@ public sealed class {Entity}GrpcService : {Entity}Service.{Entity}ServiceBase
         var command = new Create{Entity}Command(
             request.Name,
             (decimal)request.TotalAmount,
+            GetCallerId(context),
             DateTimeOffset.UtcNow);
 
         var result = await _createHandler.HandleAsync(command, context.CancellationToken);
@@ -526,6 +539,12 @@ public sealed class {Entity}GrpcService : {Entity}Service.{Entity}ServiceBase
             {Entity}Id = result.{Entity}Id.ToString()
         };
     }
+
+    // The caller comes from the validated token, never from a request field
+    private static Guid GetCallerId(ServerCallContext context) =>
+        Guid.TryParse(context.GetHttpContext().User.FindFirstValue(ClaimTypes.NameIdentifier), out var callerId)
+            ? callerId
+            : throw new RpcException(new Status(StatusCode.Unauthenticated, "The caller has no identity"));
 }
 ```
 
@@ -571,6 +590,14 @@ public sealed class {Entity}GrpcClient
 builder.Services.AddGrpcClient<{Entity}Service.{Entity}ServiceClient>(options =>
 {
     options.Address = new Uri(builder.Configuration["Services:{Entity}Service:GrpcUrl"]!);
+})
+// Forward the caller's token; the service refuses anonymous calls. Credentials are sent over HTTPS only.
+.AddCallCredentials(async (context, metadata, services) =>
+{
+    var httpContext = services.GetRequiredService<IHttpContextAccessor>().HttpContext;
+    var token = httpContext is null ? null : await httpContext.GetTokenAsync("access_token");
+    if (token is not null)
+        metadata.Add("Authorization", $"Bearer {token}");
 });
 ```
 
@@ -1316,11 +1343,24 @@ spec:
       labels:
         app: {entity}-service
     spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
       containers:
       - name: {entity}-service
-        image: {registry}/{ApplicationName}/{entity}-service:latest
+        image: {registry}/{ApplicationName}/{entity}-service:v1.0.0 # a fixed tag or digest, never :latest
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
         ports:
         - containerPort: 8080
+        volumeMounts:
+        - name: tmp
+          mountPath: /tmp # the only writable path
         env:
         - name: ConnectionStrings__DefaultConnection
           valueFrom:
@@ -1350,6 +1390,9 @@ spec:
             port: 8080
           initialDelaySeconds: 10
           periodSeconds: 5
+      volumes:
+      - name: tmp
+        emptyDir: {}
 ---
 apiVersion: v1
 kind: Service
@@ -1393,6 +1436,8 @@ spec:
 ---
 
 ## Deployment Strategies
+
+The manifests below show only the fields that differ. Keep the `securityContext`, probes and resource limits of the full Deployment above.
 
 ### Blue-Green Deployment
 
@@ -1697,7 +1742,7 @@ public async Task<CreateOrderResponse> CreateOrderAsync(CreateOrderCommand comma
 // ❌ No resilience - if service is down, keeps trying indefinitely
 public async Task<{Entity}Model?> Get{Entity}Async(Guid {entity}Id)
 {
-    var response = await _httpClient.GetAsync($"/api/{entities}/{entity}Id");
+    var response = await _httpClient.GetAsync($"/api/{entities}/{{entity}Id}");
     return await response.Content.ReadFromJsonAsync<{Entity}Model>();
 }
 ```

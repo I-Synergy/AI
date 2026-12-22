@@ -54,9 +54,9 @@ Your goal is to help me write effective unit tests with MSTest, covering both st
 
 ## Mocking and Isolation
 
-- Consider using Moq alongside MSTest
-- Mock dependencies to isolate units under test
-- Use interfaces to facilitate mocking
+- Use the real `DataContext` on the EF Core in-memory provider; never mock `DataContext`
+- Pass `NullLogger<T>.Instance` as the logger
+- Moq is not referenced by default. Add it only for a narrow external seam (an external service)
 - Consider using a DI container for complex test setups
 
 ## Test Organization

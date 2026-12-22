@@ -699,17 +699,21 @@ public static class GetOrderListQueryHandler
         GetOrderListQuery query,
         IQuerySession session)
     {
+        // Bound the page so one request cannot pull the whole collection
+        var page = Math.Max(query.Page, 1);
+        var pageSize = Math.Clamp(query.PageSize, 1, 100);
+
         var items = await session.Query<OrderListItem>()
             .Where(x => x.Status == query.Status)
             .OrderByDescending(x => x.CreatedAt)
-            .Skip((query.Page - 1) * query.PageSize)
-            .Take(query.PageSize)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
             .ToListAsync();
 
         var total = await session.Query<OrderListItem>()
             .CountAsync(x => x.Status == query.Status);
 
-        return new PagedResult<OrderListItem>(items, total, query.Page, query.PageSize);
+        return new PagedResult<OrderListItem>(items, total, page, pageSize);
     }
 }
 ```
@@ -761,7 +765,8 @@ public class TokenService
             issuer: _config["Jwt:Issuer"],
             audience: _config["Jwt:Audience"],
             claims: claims,
-            expires: DateTime.UtcNow.AddHours(24),
+            // Short-lived: a stolen access token cannot be revoked. Renew it with a refresh token.
+            expires: DateTime.UtcNow.AddMinutes(15),
             signingCredentials: credentials
         );
 
@@ -846,18 +851,22 @@ builder.Services.AddMemoryCache();
 // Use caching middleware
 app.UseResponseCaching();
 
-// Cache responses
+// Cache public data only: the response cache is shared, so one caller's personal data would reach the next caller
+[AllowAnonymous]
 [HttpGet]
 [ResponseCache(Duration = 60, VaryByQueryKeys = new[] { "page", "pageSize" })]
-public async Task<ActionResult<List<OrderDto>>> GetOrders(int page = 1, int pageSize = 20)
+public async Task<ActionResult<List<ProductDto>>> GetProducts(int page = 1, int pageSize = 20)
 {
-    var orders = await _session.Query<Order>()
-        .OrderByDescending(x => x.CreatedAt)
+    page = Math.Max(page, 1);
+    pageSize = Math.Clamp(pageSize, 1, 100);
+
+    var products = await _session.Query<Product>()
+        .OrderBy(x => x.Name)
         .Skip((page - 1) * pageSize)
         .Take(pageSize)
         .ToListAsync();
 
-    return Ok(orders.Select(OrderDto.FromEntity));
+    return Ok(products.Select(ProductDto.FromEntity));
 }
 ```
 
@@ -867,33 +876,35 @@ public async Task<ActionResult<List<OrderDto>>> GetOrders(int page = 1, int page
 builder.Services.AddOutputCache(options =>
 {
     options.AddBasePolicy(builder => builder.Expire(TimeSpan.FromMinutes(10)));
-    options.AddPolicy("Orders", builder =>
+    options.AddPolicy("Products", builder =>
         builder.Expire(TimeSpan.FromMinutes(5))
-               .Tag("orders"));
+               .Tag("products"));
 });
 
 app.UseOutputCache();
 
-// Use in minimal API
-app.MapGet("/api/orders/{id}", async (Guid id, IQuerySession session) =>
+// Use in minimal API, for public data only. An order belongs to a customer: it needs RequireAuthorization()
+// and an owner check (see the Minimal API example in SKILL.md), and it is never cached for other callers.
+app.MapGet("/api/products/{id}", async (Guid id, IQuerySession session) =>
 {
-    var order = await session.LoadAsync<Order>(id);
-    return order is not null ? Results.Ok(order) : Results.NotFound();
+    var product = await session.LoadAsync<Product>(id);
+    return product is not null ? Results.Ok(ProductDto.FromEntity(product)) : Results.NotFound();
 })
-.CacheOutput("Orders");
+.AllowAnonymous()
+.CacheOutput("Products");
 
 // Invalidate cache
-public class OrderService
+public class ProductService
 {
     private readonly IOutputCacheStore _cache;
 
-    public async Task UpdateOrder(Order order)
+    public async Task UpdateProduct(Product product)
     {
-        await _session.Store(order);
+        await _session.Store(product);
         await _session.SaveChangesAsync();
 
         // Invalidate cache
-        await _cache.EvictByTagAsync("orders", default);
+        await _cache.EvictByTagAsync("products", default);
     }
 }
 ```

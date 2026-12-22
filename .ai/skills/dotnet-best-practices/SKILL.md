@@ -45,7 +45,7 @@ Your task is to ensure the .NET/C# code the user selected or named meets the bes
 
 - Use MSTest framework with FluentAssertions for assertions
 - Follow AAA pattern (Arrange, Act, Assert)
-- Use Moq for mocking dependencies
+- Use the real `DataContext` on the in-memory provider; add Moq only for a narrow external seam
 - Test both success and failure scenarios
 - Include null parameter validation tests
 
@@ -61,7 +61,12 @@ Your task is to ensure the .NET/C# code the user selected or named meets the bes
 - Use Microsoft.SemanticKernel for AI operations
 - Implement proper kernel configuration and service registration
 - Handle AI model settings (ChatCompletion, Embedding, etc.)
-- Use structured output patterns for reliable AI responses
+- Use structured output patterns for reliable AI responses, and validate the output before use
+- Treat prompts, retrieved documents and model output as untrusted input: text in a document can carry instructions
+- Run plugin functions with the rights of the signed-in user, and check authorization inside each function
+- Register only the functions the task needs. Require confirmation by the user for a function that sends, pays, deletes or publishes
+- Encode model output before rendering it, and never pass it unchecked to SQL, a shell, a file path or a URL
+- Limit tokens, function-call rounds and requests per user; keep secrets and personal data out of prompts and logs
 
 ## Error Handling & Logging
 

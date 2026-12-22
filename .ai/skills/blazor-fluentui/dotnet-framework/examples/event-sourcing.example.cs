@@ -70,7 +70,9 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
         };
     });
 
-builder.Services.AddAuthorization();
+// Shipping and completing an order is warehouse work: a customer must not mark an order as shipped
+builder.Services.AddAuthorizationBuilder()
+    .AddPolicy("Fulfilment", policy => policy.RequireRole("Fulfilment"));
 
 // Product prices come from the server-side catalog. Clients never send unit prices.
 builder.Services.AddSingleton<IProductPriceCatalog, InMemoryProductPriceCatalog>();
@@ -454,11 +456,10 @@ public record OrderItemRequest(
 
 public record ShipOrderCommand(
     Guid OrderId,
-    string CustomerId,
     string ShippingAddress,
     string TrackingNumber);
 
-public record CompleteOrderCommand(Guid OrderId, string CustomerId);
+public record CompleteOrderCommand(Guid OrderId);
 
 public record CancelOrderCommand(Guid OrderId, string CustomerId, string Reason);
 
@@ -552,8 +553,8 @@ public class ShipOrderHandler
 
         // Load aggregate from event stream
         var aggregate = await _session.Events.AggregateStreamAsync<OrderAggregate>(command.OrderId);
-        // Not found and not owned by the caller both return false (404), so order IDs cannot be probed
-        if (aggregate == null || aggregate.CustomerId != command.CustomerId)
+        // No owner check: the endpoint admits the Fulfilment role only, and it handles every customer's orders
+        if (aggregate == null)
         {
             _logger.LogWarning("Order not found: {OrderId}", command.OrderId);
             return false;
@@ -596,7 +597,7 @@ public class CompleteOrderHandler
         _logger.LogInformation("Completing order: {OrderId}", command.OrderId);
 
         var aggregate = await _session.Events.AggregateStreamAsync<OrderAggregate>(command.OrderId);
-        if (aggregate == null || aggregate.CustomerId != command.CustomerId) return false;
+        if (aggregate == null) return false;
 
         try
         {
@@ -632,6 +633,7 @@ public class CancelOrderHandler
         _logger.LogInformation("Cancelling order: {OrderId}", command.OrderId);
 
         var aggregate = await _session.Events.AggregateStreamAsync<OrderAggregate>(command.OrderId);
+        // Not found and not owned by the caller both return false (404), so order IDs cannot be probed
         if (aggregate == null || aggregate.CustomerId != command.CustomerId) return false;
 
         try
@@ -671,11 +673,15 @@ public static class OrderEndpoints
 
         group.MapPost("/{id:guid}/ship", ShipOrder)
             .WithName("ShipOrder")
-            .Produces(StatusCodes.Status200OK);
+            .RequireAuthorization("Fulfilment")
+            .Produces(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status403Forbidden);
 
         group.MapPost("/{id:guid}/complete", CompleteOrder)
             .WithName("CompleteOrder")
-            .Produces(StatusCodes.Status200OK);
+            .RequireAuthorization("Fulfilment")
+            .Produces(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status403Forbidden);
 
         group.MapPost("/{id:guid}/cancel", CancelOrder)
             .WithName("CancelOrder")
@@ -710,20 +716,18 @@ public static class OrderEndpoints
     private static async Task<IResult> ShipOrder(
         Guid id,
         [FromBody] ShipOrderCommand command,
-        ClaimsPrincipal user,
         IMessageBus messageBus)
     {
-        command = command with { OrderId = id, CustomerId = GetCustomerId(user) };
+        command = command with { OrderId = id };
         var success = await messageBus.InvokeAsync<bool>(command);
         return success ? Results.Ok() : Results.NotFound();
     }
 
     private static async Task<IResult> CompleteOrder(
         Guid id,
-        ClaimsPrincipal user,
         IMessageBus messageBus)
     {
-        var command = new CompleteOrderCommand(id, GetCustomerId(user));
+        var command = new CompleteOrderCommand(id);
         var success = await messageBus.InvokeAsync<bool>(command);
         return success ? Results.Ok() : Results.NotFound();
     }
@@ -809,7 +813,7 @@ public static class OrderEndpoints
  * Response: "22222222-2222-2222-2222-222222222222"
  *
  *
- * Example 2: Ship the order
+ * Example 2: Ship the order (the token needs the Fulfilment role)
  *
  * POST /api/orders/22222222-2222-2222-2222-222222222222/ship
  * {

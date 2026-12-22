@@ -13,13 +13,19 @@ Every test class in `Security/` is tagged `[TestCategory("Security")]`:
 |---|---|
 | `ScannerProbeTests` | Bot and scanner paths are never served, and the OpenAPI document is not served in Production |
 | `RateLimitVariantTests` | A caller over the limit stays refused when the path is written differently or a forwarded address is claimed |
-| `MalformedInputTests` | Malformed bodies and parameters give a 4xx answer without exception details |
-| `UndefinedEnumTests` | A status outside the defined members is refused and not stored |
+| `ForwardedHeaderTests` | A caller chooses its own address only through a trusted proxy, also when the platform enables forwarded headers |
+| `HostNameTests` | A foreign Host header is refused, and a probe by IP address is answered |
+| `ResponseHeaderTests` | The security headers are on every answer, an error included, and no answer names the server |
+| `MalformedInputTests` | Malformed and oversized bodies, NUL characters and bad parameters give a 4xx answer without type names or exception details |
+| `UndefinedEnumTests` | A missing status, or one outside the defined members, is refused and not stored |
+| `SafeEnumConverterTests` | The enum converter never truncates or combines a value into a defined member |
 | `AnonymousAccessTests` | Every mapped endpoint refuses an anonymous caller under a default policy, except a short public list |
 | `MassAssignmentTests` | Server-owned fields in a body are not stored, and a response has no unlisted field |
 | `CrossOriginTests` | A foreign origin gets no CORS grant |
 
-`SecurityTestHost` starts the API for them. The path and rate-limit tests use a real Kestrel listener on the loopback address, because the in-process server never sees a path that the client normalised and sends no `Server` header.
+`StartupGuardTests` belongs to the category for its host-name and authentication-scheme cases.
+
+`SecurityTestHost` starts the API for them. The path, header and rate-limit tests use a real Kestrel listener on the loopback address, because the in-process server never sees a path that the client normalised and sends no `Server` header.
 
 `ScannerProbeTests` requests every path in `Security/ScannerPaths.txt` (bot and scanner probes: secret files, framework leftovers, admin consoles, backups, traversal strings) in Development and in Production, and fails if any of them is answered with a success, a server error, or a response that discloses a server version, a framework header or a stack trace. The path list is copied to the test output by the project file. The test also fails when the list holds fewer than 150 paths, so an emptied list cannot pass.
 

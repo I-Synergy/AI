@@ -11,6 +11,9 @@ namespace {ApplicationName}.Service.Tests.Audit;
 public sealed class ObjectAuthorizationTests
 {
     // ===== FILL IN: start =====
+    // When an external identity provider signs users in, set AuditHost.TestServices to TestSignIn.Use and use
+    // client => TestSignIn.AsAsync(client, "alice", ("role", "reader")) here.
+
     /// <summary>Signs this client in as the owner (header or cookie).</summary>
     private static readonly Func<HttpClient, Task>? SignInAsOwner = null;
 

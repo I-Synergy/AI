@@ -1,21 +1,19 @@
+using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using System.Text;
+using System.Text.Json;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace {ApplicationName}.Service.Tests.Security;
 
 /// <summary>
 /// Sends malformed bodies and parameters to the {Entities} endpoints. Every answer must be a client error, never a server
-/// error, and must not contain an exception type name or a stack trace.
+/// error, and must not contain a .NET type name or a stack trace.
 /// </summary>
 /// <remarks>
-/// <para>
-/// Known gap, not asserted: the framework's own message for a wrong JSON type names the .NET type that was expected
-/// (for example <c>System.String</c> or a request model), in Production as well.
-/// </para>
-/// <para>
-/// The store is the in-memory provider, so a value that only a real database refuses is not covered here.
-/// </para>
+/// The store is the in-memory provider, so a value that only a real database refuses must be refused by validation, as the
+/// NUL character is.
 /// </remarks>
 [TestClass]
 [TestCategory("Security")]
@@ -24,13 +22,16 @@ public sealed class MalformedInputTests
     private static readonly string[] LeakMarkers =
     [
         "Exception",
-        "   at "
+        "   at ",
+        "System.",
+        "{ApplicationName}."
     ];
 
     private static readonly (string Name, string Body, string ContentType)[] Bodies =
     [
         ("number as name", "{\"name\":12}", "application/json"),
         ("object as name", "{\"name\":{\"a\":1}}", "application/json"),
+        ("text as identifier", "{\"{entity}Id\":\"x\",\"status\":\"Draft\"}", "application/json"),
         ("null name", "{\"name\":null}", "application/json"),
         ("truncated document", "{\"name\":\"A", "application/json"),
         ("empty body", "", "application/json"),
@@ -119,6 +120,54 @@ public sealed class MalformedInputTests
 
         // Assert
         Assert.AreEqual(0, violations.Count, string.Join("; ", violations));
+    }
+
+    [TestMethod]
+    [DataRow("Name")]
+    [DataRow("Description")]
+    public async Task NulCharacter_IsRefusedByValidation(string field)
+    {
+        // Arrange: PostgreSQL cannot store this character, so a body that passes validation would end in a server error.
+        await using var factory = SecurityTestHost.CreateFactory("Production");
+        using var client = factory.CreateClient();
+        using var created = await client.PostAsJsonAsync("/{entities}", new { name = "Original" });
+        var id = await created.Content.ReadFromJsonAsync<Guid>();
+        var name = field == "Name" ? "a\0b" : "Valid";
+        var description = field == "Description" ? "a\0b" : "Valid";
+
+        // Act
+        using var create = await client.PostAsJsonAsync("/{entities}", new { name, description });
+        using var update = await client.PutAsJsonAsync("/{entities}", new { {entity}Id = id, name, description, status = "Active" });
+
+        // Assert
+        foreach (var response in new[] { create, update })
+        {
+            Assert.AreEqual(HttpStatusCode.BadRequest, response.StatusCode);
+            var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.IsTrue(problem.GetProperty("errors").TryGetProperty(field, out _), "The refusal does not name " + field + ".");
+        }
+    }
+
+    [TestMethod]
+    public async Task OversizedBody_IsRefusedBeforeItIsRead()
+    {
+        // Arrange: only a real listener enforces the limit.
+        using var client = SecurityTestHost.StartListener("Production", out var factory);
+        await using var host = factory;
+        var body = "{\"name\":\"A\",\"description\":\"" + new string('a', 2 * 1024 * 1024) + "\"}";
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/{entities}")
+        {
+            Content = new StringContent(body, Encoding.UTF8, "application/json")
+        };
+
+        // The listener closes the connection of a body it refuses. This header makes the client wait for the answer.
+        request.Headers.ExpectContinue = true;
+
+        // Act
+        using var response = await client.SendAsync(request);
+
+        // Assert
+        Assert.AreEqual(HttpStatusCode.RequestEntityTooLarge, response.StatusCode);
     }
 
     private static async Task InspectAsync(

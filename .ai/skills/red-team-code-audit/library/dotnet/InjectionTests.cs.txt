@@ -8,7 +8,9 @@ namespace {ApplicationName}.Service.Tests.Audit;
 /// is always true or always false. Text that stays text gives the same answer twice; text that reaches the query does not.
 /// </summary>
 /// <remarks>
-/// Run this against the real database provider: the EF Core in-memory provider runs no SQL. The payloads only read. An
+/// Run this against the real database provider: the EF Core in-memory provider runs no SQL. Without a database server,
+/// use <c>Optional/SqliteStore.cs.txt</c>, which runs SQL on a temporary file, and name SQLite in the report. The payloads
+/// only read. An
 /// injection that changes neither the answer nor the status (blind, time based) is not found, so also search the code for
 /// <c>FromSqlRaw</c>, <c>ExecuteSqlRaw</c>, <c>SqlQueryRaw</c> and <c>CommandText</c>.
 /// </remarks>
@@ -32,7 +34,7 @@ public sealed partial class InjectionTests
     /// <summary>Creates a few rows, so that a condition that is always true returns something. Signs in when needed.</summary>
     private static readonly Func<HttpClient, Task>? Prepare = null;
 
-    /// <summary>Set to true after confirming that the host in this test uses the real database provider.</summary>
+    /// <summary>Set to true after confirming that the host in this test runs SQL: the real provider, or SqliteStore.</summary>
     private static readonly bool UsesRealDatabase = false;
     // ===== FILL IN: end =====
 
@@ -80,7 +82,7 @@ public sealed partial class InjectionTests
         var prepare = FillIn.Required(Prepare, nameof(Prepare));
 
         if (!UsesRealDatabase)
-            Assert.Inconclusive("Not run: the in-memory provider runs no queries. Use the real provider.");
+            Assert.Inconclusive("Not run: the in-memory provider runs no SQL. Use the real provider or SqliteStore.");
 
         var violations = new List<string>();
 

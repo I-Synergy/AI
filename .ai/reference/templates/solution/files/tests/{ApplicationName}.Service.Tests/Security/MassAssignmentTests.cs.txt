@@ -18,13 +18,6 @@ public sealed class MassAssignmentTests
 
     private static readonly string[] DocumentedFields = ["createdAt", "description", "name", "status", "{entity}Id"];
 
-    /// <summary>
-    /// Known gap: the read model derives from a UI base model, so these inherited members are published as well. They
-    /// hold default values here. Remove a name when the response no longer carries it; never add one to pass the test.
-    /// </summary>
-    private static readonly string[] InheritedFields =
-        ["changedBy", "changedDate", "createdBy", "createdDate", "memo", "version"];
-
     [TestMethod]
     public async Task Create_ServerOwnedFieldsInTheBody_AreNotStored()
     {
@@ -102,7 +95,6 @@ public sealed class MassAssignmentTests
         var undocumented = FieldNames(single)
             .Concat(page.GetProperty("items").EnumerateArray().SelectMany(FieldNames))
             .Except(DocumentedFields)
-            .Except(InheritedFields)
             .ToList();
 
         // Assert

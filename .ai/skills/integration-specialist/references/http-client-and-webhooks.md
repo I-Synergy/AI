@@ -187,18 +187,10 @@ public static class WebhookEndpoints
             if (payload is null)
                 return Results.BadRequest();
 
-            // Quick acknowledgment (< 3 seconds)
-            _ = Task.Run(async () =>
-            {
-                try
-                {
-                    await processor.ProcessWebhookAsync(payload);
-                }
-                catch (Exception ex)
-                {
-                    logger.LogError(ex, "Error processing webhook");
-                }
-            });
+            // Store the event, then acknowledge (< 3 seconds). A BackgroundService reads the stored events and calls
+            // ProcessWebhookAsync in its own scope. Task.Run would lose the event on a restart, and the request's
+            // DataContext is disposed before the work ends.
+            await processor.StoreWebhookAsync(payload, cancellationToken);
 
             return Results.Ok(new { received = true });
         })
@@ -214,6 +206,7 @@ public static class WebhookEndpoints
 // File: {ApplicationName}.Infrastructure.Webhooks/WebhookProcessor.cs
 namespace {ApplicationName}.Infrastructure.Webhooks;
 
+using System.Buffers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -221,6 +214,7 @@ using System.Text.Json;
 public interface IWebhookProcessor
 {
     bool ValidateSignature(byte[] rawBody, string timestamp, string signature);
+    Task StoreWebhookAsync(ExternalServiceWebhookPayload payload, CancellationToken cancellationToken);
     Task ProcessWebhookAsync(ExternalServiceWebhookPayload payload);
 }
 
@@ -251,11 +245,24 @@ public class WebhookProcessor(
         var expected = HMACSHA256.HashData(secretBytes, signedContent);
 
         Span<byte> provided = stackalloc byte[expected.Length];
-        if (!Convert.TryFromHexString(signature, provided, out var written) || written != expected.Length)
+        if (Convert.FromHexString(signature, provided, out _, out var written) != OperationStatus.Done
+            || written != expected.Length)
             return false;
 
         // Constant-time comparison: no early exit on the first differing byte
         return CryptographicOperations.FixedTimeEquals(expected, provided);
+    }
+
+    public async Task StoreWebhookAsync(ExternalServiceWebhookPayload payload, CancellationToken cancellationToken)
+    {
+        dataContext.PendingWebhooks.Add(new PendingWebhook
+        {
+            EventId = payload.EventId,
+            Payload = JsonSerializer.Serialize(payload),
+            ReceivedAt = DateTimeOffset.UtcNow
+        });
+
+        await dataContext.SaveChangesAsync(cancellationToken);
     }
 
     public async Task ProcessWebhookAsync(ExternalServiceWebhookPayload payload)

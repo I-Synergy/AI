@@ -63,7 +63,7 @@ public sealed class Get{Entity}ByIdQueryHandler(
 
 
 // =============================================================================
-// GET LIST QUERY
+// GET LIST QUERY (one page per call; a list is never returned unbounded)
 // =============================================================================
 
 // File: {ApplicationName}.Domains/Features/{Entities}/Queries/Get{Entities}List/Get{Entities}ListQuery.cs
@@ -73,9 +73,11 @@ using ISynergy.Framework.CQRS.Queries;
 namespace {ApplicationName}.Domains.Features.{Entities}.Queries.Get{Entities}List;
 
 /// <summary>
-/// Query to retrieve all {entities}.
+/// Query to retrieve one page of {entities}, ordered by name.
 /// </summary>
-public sealed record Get{Entities}ListQuery() : IQuery<Get{Entities}ListResponse>;
+/// <param name="Page">The one-based page number. A value below 1 is read as 1.</param>
+/// <param name="PageSize">The number of rows requested. A value above the server maximum is reduced to it.</param>
+public sealed record Get{Entities}ListQuery(int Page, int PageSize) : IQuery<Get{Entities}ListResponse>;
 
 
 // File: {ApplicationName}.Domains/Features/{Entities}/Queries/Get{Entities}List/Get{Entities}ListResponse.cs
@@ -83,14 +85,15 @@ public sealed record Get{Entities}ListQuery() : IQuery<Get{Entities}ListResponse
 namespace {ApplicationName}.Domains.Features.{Entities}.Queries.Get{Entities}List;
 
 /// <summary>
-/// Response containing the {entities}, ordered by name.
+/// Response containing one page of {entities}, with the paging values the server applied.
 /// </summary>
-/// <param name="{Entities}">The {entities} as models.</param>
-public sealed record Get{Entities}ListResponse(IReadOnlyList<Models.{Entity}> {Entities});
+/// <param name="Page">The page of {entities}, as models.</param>
+public sealed record Get{Entities}ListResponse(Models.{Entity}Page Page);
 
 
 // File: {ApplicationName}.Domains/Features/{Entities}/Queries/Get{Entities}List/Get{Entities}ListQueryHandler.cs
 
+using {ApplicationName}.Common.Constants;
 using {ApplicationName}.Data.Abstractions;
 using ISynergy.Framework.CQRS.Queries;
 using Microsoft.EntityFrameworkCore;
@@ -99,7 +102,7 @@ using Microsoft.Extensions.Logging;
 namespace {ApplicationName}.Domains.Features.{Entities}.Queries.Get{Entities}List;
 
 /// <summary>
-/// Handles retrieving all {entities}.
+/// Handles retrieving one page of {entities}.
 /// </summary>
 public sealed class Get{Entities}ListQueryHandler(
     IDataContext dataContext,
@@ -111,15 +114,27 @@ public sealed class Get{Entities}ListQueryHandler(
         Get{Entities}ListQuery query,
         CancellationToken cancellationToken = default)
     {
-        logger.LogDebug("Retrieving all {entities}");
+        // The bounds are applied here, not only in the endpoint, so every caller gets the same limits.
+        var page = Math.Max(1, query.Page);
+        var pageSize = Math.Clamp(query.PageSize, 1, PagingLimits.MaxPageSize);
+        logger.LogDebug("Retrieving page {Page} of {entities} with {PageSize} rows", page, pageSize);
 
+        var totalCount = await dataContext.{Entities}.CountAsync(cancellationToken);
+
+        // Skip takes an int. A page past the end of the data gives an empty list, never an overflow.
+        var skip = (int)Math.Min((long)(page - 1) * pageSize, int.MaxValue);
+
+        // Name, then identifier: rows with equal names keep the same order on every page.
         var models = await dataContext.{Entities}
             .OrderBy(e => e.Name)
+            .ThenBy(e => e.{Entity}Id)
+            .Skip(skip)
+            .Take(pageSize)
             .Select(e => new Models.{Entity}(/* map e to the model constructor, property by property */))
             .ToListAsync(cancellationToken);
 
-        logger.LogDebug("Retrieved {Count} {entities}", models.Count);
+        logger.LogDebug("Retrieved {Count} of {Total} {entities}", models.Count, totalCount);
 
-        return new Get{Entities}ListResponse(models);
+        return new Get{Entities}ListResponse(new Models.{Entity}Page(models, page, pageSize, totalCount));
     }
 }

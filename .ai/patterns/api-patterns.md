@@ -395,11 +395,31 @@ public static async Task<Results<Created<string>, UnauthorizedHttpResult>> Creat
 
 ### Anti-Forgery Protection
 
+For routes that accept cookie authentication. Minimal APIs have no built-in `ValidateAntiforgeryToken()`, so use a filter:
+
 ```csharp
+// Program.cs: the client sends the token in this header
+builder.Services.AddAntiforgery(options => options.HeaderName = "X-CSRF-TOKEN");
+
 group.MapPost("verify/accept", VerifyAcceptAsync)
     .RequireAuthorization(options => options.RequireAuthenticatedUser())
-    .ValidateAntiforgeryToken()
+    .ValidateAntiforgery()
     .WithSummary("Accept authorization");
+
+public static class AntiforgeryExtensions
+{
+    // UseAntiforgery and RequireAntiforgeryTokenAttribute reject a request only when the endpoint binds a form.
+    // This filter also covers JSON bodies and requests without a body.
+    public static RouteHandlerBuilder ValidateAntiforgery(this RouteHandlerBuilder builder) =>
+        builder.AddEndpointFilter(async (context, next) =>
+        {
+            var antiforgery = context.HttpContext.RequestServices.GetRequiredService<IAntiforgery>();
+            if (!await antiforgery.IsRequestValidAsync(context.HttpContext))
+                return TypedResults.BadRequest("Invalid antiforgery token");
+
+            return await next(context);
+        });
+}
 ```
 
 ### Input Validation (Data Annotations)
@@ -490,7 +510,7 @@ Every API route is protected by one named policy, `RateLimits.Api` (`"api"`), at
 - A caller is its authenticated subject (`NameIdentifier` or `sub`) when the request carries one, and its remote IP address otherwise. An IPv6 address is grouped by its /64 prefix.
 - Each caller has a fixed window of 1000 requests per minute.
 - A rejected request gets `429 Too Many Requests` with a `Retry-After` header. Every route declares `.Produces(StatusCodes.Status429TooManyRequests)`.
-- Forwarded headers are not read. The limiter lives in one process, so replicas each allow the full limit.
+- Forwarded headers are read only from the proxies in `ForwardedHeaders:KnownProxies` and `ForwardedHeaders:KnownNetworks`. The limiter lives in one process, so replicas each allow the full limit.
 
 ```csharp
 // File: {ApplicationName}.Service.Api/Extensions/RateLimitingExtensions.cs
@@ -514,7 +534,7 @@ var group = app.MapGroup("/{entities}")
     .RequireRateLimiting(RateLimits.Api);
 ```
 
-The web head has no rate limiter: its form posts travel over the SignalR circuit, not as separate requests.
+The web head limits its pages and new circuits with its own policy, `RateLimits.Web` (300 requests per minute per client address). Actions inside an open circuit are not counted.
 
 ### CORS
 
@@ -551,13 +571,14 @@ The middleware pipeline in Program.cs follows this fixed order. Reordering it ei
 ```csharp
 var app = builder.Build();
 
-app.EnsureSecureStartup();                 // refuses to start outside Development without a default policy
+app.EnsureSecureStartup();                 // refuses to start outside Development without host names and a default policy
 
+app.UseTrustedForwardedHeaders();
+app.UseSecurityHeaders();
 app.UseExceptionHandler();
 if (app.Environment.IsDevelopment())
     app.MapOpenApi();                      // Development only
 app.UseHttpsRedirection();
-app.UseHealthChecks("/health", new HealthCheckOptions { Predicate = r => r.Tags.Contains("live") });
 app.UseAuthentication();                   // identifies the caller
 app.UseRateLimiter();                      // partitions by that identity
 app.UseAuthorization();                    // decides
@@ -567,7 +588,7 @@ app.Map{Entities}Endpoints();
 app.Run();
 ```
 
-The health probes sit before authentication, so a default authorization policy can never fail them. Only add `UseCors()` (see above) between `UseHttpsRedirection()` and `UseAuthentication()` when a browser calls the API directly.
+A startup filter answers the health probes before this pipeline, so a default authorization policy can never fail them. Only add `UseCors()` (see above) between `UseHttpsRedirection()` and `UseAuthentication()` when a browser calls the API directly.
 
 ### HTTPS Enforcement
 
@@ -1031,12 +1052,13 @@ builder.Services.AddApiRateLimiting();
 var app = builder.Build();
 app.EnsureSecureStartup();
 
+app.UseTrustedForwardedHeaders();
+app.UseSecurityHeaders();
 app.UseExceptionHandler();
 if (app.Environment.IsDevelopment())
     app.MapOpenApi();                      // Development only
 
 app.UseHttpsRedirection();
-app.UseHealthChecks("/health", new HealthCheckOptions { Predicate = r => r.Tags.Contains("live") });
 app.UseAuthentication();
 app.UseRateLimiter();
 app.UseAuthorization();

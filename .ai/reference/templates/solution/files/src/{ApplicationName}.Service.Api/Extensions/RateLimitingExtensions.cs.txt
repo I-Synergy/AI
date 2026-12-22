@@ -17,9 +17,9 @@ namespace {ApplicationName}.Service.Api.Extensions;
 /// <remarks>
 /// <para>
 /// A caller is its authenticated subject when the request carries one, and its remote IP address otherwise. An IPv6
-/// address is grouped by its /64 prefix, because one host usually owns a whole /64. The address comes from the
-/// connection only. Forwarded headers are not read here: a deployment behind a reverse proxy configures forwarded
-/// header handling itself before it relies on the address partition.
+/// address is grouped by its /64 prefix, because one host usually owns a whole /64. The address is the one of the
+/// connection, or the one a trusted proxy forwards. Behind a proxy that is not listed in the settings of
+/// <see cref="ForwardedHeadersExtensions"/>, every anonymous caller has the address of the proxy and shares one window.
 /// </para>
 /// <para>
 /// The limiter lives in one process. Each replica allows the full limit, so a limit shared by several replicas needs a

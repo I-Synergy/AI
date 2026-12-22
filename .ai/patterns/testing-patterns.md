@@ -10,6 +10,7 @@ One project per layer. The generator writes these, and new layers follow the sam
 |---|---|---|---|
 | `{Name}.Domains.Tests` | Command and query handlers | EF Core InMemory through the real `DataContext` | Fast; no indexes or foreign keys are enforced |
 | `{Name}.Service.Tests` | Endpoints through the real pipeline (`WebApplicationFactory<Program>`) | InMemory, swapped in by the factory | Pins the HTTP contract (status codes, JSON) |
+| `{Name}.App.Web.Tests` | Web head through the real pipeline (`WebApplicationFactory`), with the `web` option | None: the API is not called | Pins headers, host names, rate limit and circuit origin |
 | `{Name}.Data.{Provider}.Tests` | Model shape of the provider `DataContext` | None; built offline from the design-time factory | Checks keys, required columns, enum storage, the migrations history table |
 
 Every test project is a plain MSTest project:
@@ -26,7 +27,7 @@ Every test project is a plain MSTest project:
 </ItemGroup>
 ```
 
-Add `Microsoft.EntityFrameworkCore.InMemory` to the two projects that run handlers or endpoints. Add `Microsoft.AspNetCore.Mvc.Testing` to the service tests. Do not add Moq. A mock is allowed only for a narrow seam the handler must not call (an external service), and it needs a reason written in the project file.
+Add `Microsoft.EntityFrameworkCore.InMemory` to the two projects that run handlers or endpoints. Add `Microsoft.AspNetCore.Mvc.Testing` to the service tests. Moq is not referenced by default. Add it only for a narrow external seam the handler must not call (an external service), with the reason written in the project file.
 
 ## Real provider, not a mocked DataContext
 

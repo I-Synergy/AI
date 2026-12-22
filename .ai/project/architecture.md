@@ -77,6 +77,7 @@ Test projects reference the layer they test, and nothing above it:
 |--------------|-------------------|
 | `Domains.Tests` | `Common`, `Domains`, `Entities`, `Models`, `Data.{Provider}` |
 | `Service.Tests` | `Service.Api`, `Data.{Provider}` |
+| `App.Web.Tests` (with the `web` option) | `App.Web` |
 | `Data.{Provider}.Tests` | `Common`, `Entities`, `Data.{Provider}` |
 
 **Rules the matrix enforces:**
@@ -399,14 +400,14 @@ public sealed record {Entity}CreatedEvent(
 
 **Authentication & Authorization:**
 
-- **Authentication:** Not scaffolded: no scheme is registered. Outside Development the API and the web head refuse to start without a default authorization policy or `Security:AllowAnonymous=true` (startup guard). [CUSTOMIZE: where it is implemented]
+- **Authentication:** Not scaffolded: no scheme is registered. Outside Development the API and the web head refuse to start unless `AllowedHosts` lists the real host names, and a default authorization policy with a usable scheme or `Security:AllowAnonymous=true` is set (startup guard). [CUSTOMIZE: where it is implemented]
 - **Authorization:** [Policy-based / Role-based / Claims-based]
 - **Token handling:** [JWT validation, refresh token strategy]
 
 **API Security:**
 
 - **CORS:** [Configuration approach]
-- **Rate Limiting:** A fixed-window policy named `RateLimits.Api` (`api`), 1000 permits per minute per caller, no queue. The caller is the authenticated subject, otherwise the client IP (IPv6 at /64). Attached to every endpoint group with `RequireRateLimiting`. Registered by `AddApiRateLimiting` (`Service.Api/Extensions/RateLimitingExtensions.cs`); a rejected request is 429 with `Retry-After`. The web head has no limiter.
+- **Rate Limiting:** A fixed-window policy named `RateLimits.Api` (`api`), 1000 permits per minute per caller, no queue. The caller is the authenticated subject, otherwise the client IP (IPv6 at /64). Attached to every endpoint group with `RequireRateLimiting`. Registered by `AddApiRateLimiting` (`Service.Api/Extensions/RateLimitingExtensions.cs`); a rejected request is 429 with `Retry-After`. The web head limits its pages with `RateLimits.Web`, 300 per minute per client address.
 - **HTTPS:** `UseHttpsRedirection` in every environment; `UseHsts` outside Development.
 - **Exposure:** The AppHost declares no external endpoints, so the API and the web head bind to localhost. The OpenAPI document is mapped in Development only.
 - **Migrations:** Applied at startup in Development only. Other environments run a migration bundle in a deployment step under a schema-owner identity; the API connects with a data-only role.

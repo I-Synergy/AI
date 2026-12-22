@@ -18,8 +18,14 @@ namespace {ApplicationName}.Service.Tests.Audit;
 public sealed class RealtimeEndpointTests
 {
     // ===== FILL IN: start =====
-    /// <summary>The paths that accept a WebSocket, including every SignalR hub.</summary>
+    /// <summary>The paths that accept a WebSocket and need a signed-in caller, including every such SignalR hub.</summary>
     private static readonly string[] WebSocketPaths = [];
+
+    /// <summary>
+    /// The paths that accept an anonymous WebSocket by design, for example <c>/_blazor</c> of a public Blazor
+    /// application. Give the reason in the report. The sign-in tests are N/A for them; the origin check is not.
+    /// </summary>
+    private static readonly string[] PublicWebSocketPaths = [];
 
     /// <summary>The paths that send server-sent events. Leave empty when there are none.</summary>
     private static readonly string[] EventStreamPaths = [];
@@ -81,6 +87,30 @@ public sealed class RealtimeEndpointTests
             // Act
             if (await ConnectsAsync(factory, path, identity, new Uri("https://evil.example")))
                 violations.Add(path + " accepts a connection of another site with the cookies of the user");
+        }
+
+        // Assert
+        Evidence.AssertNone(violations);
+    }
+
+    [TestMethod]
+    public async Task PublicWebSocket_FromAnotherSite_IsRefused()
+    {
+        // Arrange
+        var paths = FillIn.Required(PublicWebSocketPaths, nameof(PublicWebSocketPaths));
+        var violations = new List<string>();
+
+        await using var factory = AuditHost.CreateFactory();
+
+        foreach (var path in paths)
+        {
+            Assert.IsTrue(
+                await ConnectsAsync(factory, path, [], AuditHost.BaseAddress),
+                "The own site cannot connect either, so this test proves nothing. " + path);
+
+            // Act
+            if (await ConnectsAsync(factory, path, [], new Uri("https://evil.example")))
+                violations.Add(path + " accepts a connection of another site");
         }
 
         // Assert

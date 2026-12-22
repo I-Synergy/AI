@@ -26,7 +26,7 @@ Versions are the scaffold's pinned defaults (`package-versions.json`). `I-Synerg
 | **CQRS** | I-Synergy.Framework.CQRS | 2026.11119.12316 | `AddCQRS().AddHandlers(assembly)`. Handlers implement `ICommandHandler` and `IQueryHandler`. |
 | **Mapping** | Hand-written projections | none | Queries project with `Select(e => new Models.{Entity}(...))`; the App.Shared service maps Kiota models to app models. No AutoMapper. |
 | **Logging** | Microsoft.Extensions.Logging | Built into .NET 11 | Structured placeholders (`{EntityId}`). Exported through OpenTelemetry (see Observability). |
-| **Testing** | MSTest | `MSTest.TestAdapter` 4.5.3; `Microsoft.Testing.Extensions.TrxReport` 2.5.2 | Test projects set `OutputType` Exe. |
+| **Testing** | MSTest | `MSTest.TestAdapter` 4.5.3; `Microsoft.Testing.Extensions.TrxReport` 2.5.3 | Test projects set `OutputType` Exe. |
 | **Mocking** | Moq | 4.21.0 | Versioned centrally, referenced by no scaffolded project. Use only for a narrow external seam. Handlers and endpoints are tested against real providers (see `.ai/reference/critical-rules.md`). |
 | **BDD** | Reqnroll | `Reqnroll.MSTest` 3.3.4 | Only with the `tests-acceptance` option. |
 | **API Docs** | Microsoft.AspNetCore.OpenApi | 11.0.0; `Microsoft.Extensions.ApiDescription.Server` 11.0.0 | OpenAPI document written on every Debug build of `Service.Api`; mapped by the host in Development only. Document, schema and operation transformers. |
@@ -35,7 +35,7 @@ Versions are the scaffold's pinned defaults (`package-versions.json`). `I-Synerg
 | **Resilience** | Microsoft.Extensions.ServiceDiscovery, Microsoft.Extensions.Http | 11.0.0 | Service discovery for the client base address. Database migrations retry through the EF Core execution strategy. No Polly policy is scaffolded. [CUSTOMIZE] |
 | **Auth** | [CUSTOMIZE] | [Version] | Not scaffolded: no authentication scheme is registered. Outside Development the API and web head refuse to start unless `AuthorizationOptions.FallbackPolicy` is set or `Security:AllowAnonymous` is `true`. |
 | **Validation** | Data Annotations with the `WithValidation<T>()` endpoint filter | Built into .NET 11 | Request models are non-positional records with annotated properties. |
-| **Rate limiting** | ASP.NET Core fixed-window limiter, partitioned per caller | Built into .NET 11 | One named policy `RateLimits.Api` (`api`), attached to every route group: 1000 requests per minute per caller (authenticated subject, else client IP; IPv6 at /64), no queue, 429 with `Retry-After`. Not applied in the web head. |
+| **Rate limiting** | ASP.NET Core fixed-window limiter, partitioned per caller | Built into .NET 11 | One named policy `RateLimits.Api` (`api`), attached to every route group: 1000 requests per minute per caller (authenticated subject, else client IP; IPv6 at /64), no queue, 429 with `Retry-After`. The web head has its own policy `RateLimits.Web`: 300 per minute per client address. |
 
 ## UI Layer
 

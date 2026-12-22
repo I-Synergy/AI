@@ -343,7 +343,7 @@ All code writing, editing, and modification MUST be delegated to a specialized s
 | Planning, architecture, design decisions | `architect` subagent (Opus) or main conversation (Pro) |
 | Code exploration and search | `Explore` subagent |
 | .NET implementation (CQRS, API, Blazor, data access, builds) | `developer` subagent |
-| Unit/integration tests (MSTest, Moq, Reqnroll) | `tester` subagent |
+| Unit/integration tests (MSTest, Reqnroll) | `tester` subagent |
 | E2E/UI tests (Playwright, accessibility) | `ui-tester` subagent |
 | Visual design (color, typography, branding, tokens) | `designer` subagent |
 | UI components, layouts, styling | `ui-developer` subagent |
@@ -588,27 +588,28 @@ A missing or malformed body is answered 400 before the filter runs. Errors are g
 Every API host and web head applies these defaults. A deployment changes them through its own configuration. It never removes the guard, adds a fixed credential, or sets the anonymous switch in a shipped configuration file.
 
 - **Exposure.** The AppHost declares no external endpoints (`WithExternalHttpEndpoints()` is not used). The API and the web head bind to localhost. A deployment publishes them through its own ingress.
-- **Startup guard.** Outside Development the host refuses to start unless a default authorization policy is configured (`AuthorizationOptions.FallbackPolicy`) or `Security:AllowAnonymous` is `true`. The guard is `app.EnsureSecureStartup()`, called once after `builder.Build()`. The scaffold registers no authentication scheme and sets neither option. A fallback policy needs a scheme that can challenge: without one, a rejected request is answered 500, not 401.
-- **Pipeline order (API).** `UseExceptionHandler`, `UseHttpsRedirection`, the health probes, `UseAuthentication`, `UseRateLimiter`, `UseAuthorization`, then the endpoints. The probes come before authentication, so a default policy never fails them. The web head uses `UseHttpsRedirection`, `UseAuthentication`, `UseAuthorization`, then `UseAntiforgery`, and has no rate limiter.
-- **Rate limiting.** One named policy, `RateLimits.Api` (`"api"`), is attached to every endpoint group with `RequireRateLimiting`. Each caller has a fixed window of 1000 requests per minute. A caller is its authenticated subject when there is one, and its remote IP address otherwise (IPv6 grouped by /64). A rejected request gets `429 Too Many Requests` with `Retry-After`. Forwarded headers are not read. The limiter lives in one process, so replicas each allow the full limit.
+- **Startup guard.** Outside Development the host refuses to start unless `AllowedHosts` lists the real host names (not empty, not `*`), and a default authorization policy with a usable authentication scheme is configured (`AuthorizationOptions.FallbackPolicy`) or `Security:AllowAnonymous` is `true`. The guard is `app.EnsureSecureStartup()`, called once after `builder.Build()`. The scaffold registers no authentication scheme and sets neither option.
+- **Pipeline order (API).** `UseTrustedForwardedHeaders`, `UseSecurityHeaders`, `UseExceptionHandler`, `UseHttpsRedirection`, `UseAuthentication`, `UseRateLimiter`, `UseAuthorization`, then the endpoints. A startup filter answers the health probes before this pipeline, so neither the host name check nor a default policy fails them. The web head uses `UseTrustedForwardedHeaders`, `UseSecurityHeaders`, `UseHttpsRedirection`, `UseSameOriginCircuits`, `UseRateLimiter`, `UseAuthentication`, `UseAuthorization`, then `UseAntiforgery`.
+- **Rate limiting.** One named policy, `RateLimits.Api` (`"api"`), is attached to every endpoint group with `RequireRateLimiting`. Each caller has a fixed window of 1000 requests per minute. A caller is its authenticated subject when there is one, and its remote IP address otherwise (IPv6 grouped by /64). A rejected request gets `429 Too Many Requests` with `Retry-After`. Forwarded headers are read only from the proxies in `ForwardedHeaders:KnownProxies` and `ForwardedHeaders:KnownNetworks`. The limiter lives in one process, so replicas each allow the full limit. The web head attaches `RateLimits.Web` (300 requests per minute per client address) to its pages, below the API limit, because its anonymous visitors share one API window.
 - **Migrations.** The API applies migrations at startup in Development only, with no flag. Elsewhere a deployment step runs a migration bundle under a schema-owner identity. The API connects with a data-only role (SELECT, INSERT, UPDATE, DELETE) and never receives the DDL credential.
 - **OpenAPI.** The document is mapped (`MapOpenApi`) in Development only. The Debug build still writes it, because it runs with the Development environment, and Kiota regeneration reads it from there.
 - **Lists.** A list endpoint returns one page: `page` (default 1) and `pageSize` (default `PagingLimits.DefaultPageSize`, 20). The server maximum is `PagingLimits.MaxPageSize` (100). The query handler applies the bounds, so the endpoint, the Kiota client and every head get the same limits.
 
 ```csharp
-// CORRECT — Service.Api/Program.cs: guard, fixed middleware order, probes before authentication
+// CORRECT — Service.Api/Program.cs: guard and fixed middleware order
 builder.Services.AddAuthentication();
 builder.Services.AddAuthorization();
 builder.Services.AddApiRateLimiting();          // the "api" policy, partitioned per caller
 
 var app = builder.Build();
-app.EnsureSecureStartup();                      // refuses to start outside Development without a default policy
+app.EnsureSecureStartup();                      // refuses to start outside Development without host names and a default policy
 
+app.UseTrustedForwardedHeaders();
+app.UseSecurityHeaders();
 app.UseExceptionHandler();
 if (app.Environment.IsDevelopment())
     app.MapOpenApi();
 app.UseHttpsRedirection();
-app.UseHealthChecks("/health", new HealthCheckOptions { Predicate = r => r.Tags.Contains("live") });
 app.UseAuthentication();
 app.UseRateLimiter();
 app.UseAuthorization();

@@ -677,7 +677,10 @@ public static class CounterReducers
 builder.Services.AddFluxor(options =>
 {
     options.ScanAssemblies(typeof(Program).Assembly);
-    options.UseReduxDevTools();
+
+    // DevTools expose the full state to anyone with the browser extension: development only
+    if (builder.Environment.IsDevelopment())
+        options.UseReduxDevTools();
 });
 
 // Component
