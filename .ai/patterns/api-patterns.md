@@ -341,7 +341,7 @@ Task<Results<FileContentHttpResult, NotFound>>
 
 ## Authorization Patterns
 
-The scaffold's routes declare no authorization of their own and no scheme is registered. A deployment that adds a scheme applies the patterns below, or sets `AuthorizationOptions.FallbackPolicy` so every endpoint requires an identity by default. The snippets show the shape of that choice, not the shipped configuration.
+A route group over owned data calls `RequireAuthorization()` and passes the caller's owner from the validated token into each command and query (`.ai/patterns/cqrs-patterns.md`, Owner Scoping). The scaffold's sample routes hold no owned data, declare no authorization of their own, and no scheme is registered. A deployment adds a scheme and sets `AuthorizationOptions.FallbackPolicy` so every endpoint requires an identity by default. The snippets show the shape of that choice, not the shipped configuration.
 
 ### Group-Level Default Authorization
 

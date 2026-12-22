@@ -1,6 +1,8 @@
 // =============================================================================
 // CREATE COMMAND
-// Shape: the rendered Items sample (CreateItemCommand, CreateItemCommandHandler).
+// Shape: the rendered Items sample (CreateItemCommand, CreateItemCommandHandler), plus owner scoping, which the sample does not have.
+// OwnerId is an individual parameter. The endpoint sets it from the validated token, never from the request.
+// The filter is part of the lookup, so a row of another owner answers as missing (404).
 // =============================================================================
 
 // File: {ApplicationName}.Domains/Features/{Entities}/Commands/Create{Entity}/Create{Entity}Command.cs
@@ -12,9 +14,11 @@ namespace {ApplicationName}.Domains.Features.{Entities}.Commands.Create{Entity};
 /// <summary>
 /// Command to create one {entity}.
 /// </summary>
+/// <param name="OwnerId">The owner of the {entity}, set by the endpoint from the validated token.</param>
 /// <param name="Name">The name of the {entity}.</param>
 /// <param name="Description">An optional description of the {entity}.</param>
 public sealed record Create{Entity}Command(
+    Guid OwnerId,
     string Name,
     string? Description) : ICommand<Create{Entity}Response>;
 
@@ -54,6 +58,7 @@ public sealed class Create{Entity}CommandHandler(
         var entity = new Entities.{Entity}
         {
             {Entity}Id = Guid.NewGuid(),
+            OwnerId = command.OwnerId,
             Name = command.Name,
             Description = command.Description,
             CreatedAt = DateTimeOffset.UtcNow
@@ -89,11 +94,13 @@ namespace {ApplicationName}.Domains.Features.{Entities}.Commands.Update{Entity};
 /// Command to update the {entity}.
 /// </summary>
 /// <param name="{Entity}Id">The identifier of the {entity} to update.</param>
+/// <param name="OwnerId">The owner of the {entity}, set by the endpoint from the validated token.</param>
 /// <param name="Name">The new name.</param>
 /// <param name="Description">The new description.</param>
 /// <param name="Status">The new status.</param>
 public sealed record Update{Entity}Command(
     Guid {Entity}Id,
+    Guid OwnerId,
     string Name,
     string? Description,
     {Entity}Status Status) : ICommand<Update{Entity}Response>;
@@ -132,7 +139,9 @@ public sealed class Update{Entity}CommandHandler(
         Update{Entity}Command command,
         CancellationToken cancellationToken = default)
     {
-        var entity = await dataContext.{Entities}.FirstOrDefaultAsync(e => e.{Entity}Id == command.{Entity}Id, cancellationToken);
+        var entity = await dataContext.{Entities}.FirstOrDefaultAsync(
+            e => e.{Entity}Id == command.{Entity}Id && e.OwnerId == command.OwnerId,
+            cancellationToken);
 
         if (entity is null)
         {
@@ -168,7 +177,8 @@ namespace {ApplicationName}.Domains.Features.{Entities}.Commands.Delete{Entity};
 /// Command to delete the {entity}.
 /// </summary>
 /// <param name="{Entity}Id">The identifier of the {entity} to delete.</param>
-public sealed record Delete{Entity}Command(Guid {Entity}Id) : ICommand<Delete{Entity}Response>;
+/// <param name="OwnerId">The owner of the {entity}, set by the endpoint from the validated token.</param>
+public sealed record Delete{Entity}Command(Guid {Entity}Id, Guid OwnerId) : ICommand<Delete{Entity}Response>;
 
 
 // File: {ApplicationName}.Domains/Features/{Entities}/Commands/Delete{Entity}/Delete{Entity}Response.cs
@@ -204,7 +214,9 @@ public sealed class Delete{Entity}CommandHandler(
         Delete{Entity}Command command,
         CancellationToken cancellationToken = default)
     {
-        var entity = await dataContext.{Entities}.FirstOrDefaultAsync(e => e.{Entity}Id == command.{Entity}Id, cancellationToken);
+        var entity = await dataContext.{Entities}.FirstOrDefaultAsync(
+            e => e.{Entity}Id == command.{Entity}Id && e.OwnerId == command.OwnerId,
+            cancellationToken);
 
         if (entity is null)
         {

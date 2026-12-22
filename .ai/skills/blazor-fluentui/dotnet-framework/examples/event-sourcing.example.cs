@@ -24,15 +24,13 @@
  */
 
 using System.Security.Claims;
-using System.Text;
 using Marten;
 using Marten.Events;
 using Marten.Events.Aggregation;
 using Marten.Events.Projections;
-using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.IdentityModel.Tokens;
+using OpenIddict.Validation.AspNetCore;
 using Wolverine;
 
 // ============================================================================
@@ -44,31 +42,22 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddOpenApi();
 
-// Configure JWT authentication. Required settings throw at startup; there are no fallback values.
-var jwtSettings = builder.Configuration.GetSection("JwtSettings");
-var secretKey = Encoding.UTF8.GetBytes(jwtSettings["SecretKey"]
-    ?? throw new InvalidOperationException("JwtSettings:SecretKey is required (user secrets or environment variable)."));
-if (secretKey.Length < 32)
-    throw new InvalidOperationException("JwtSettings:SecretKey must be at least 32 bytes (256 bits).");
-var jwtIssuer = jwtSettings["Issuer"]
-    ?? throw new InvalidOperationException("JwtSettings:Issuer is required.");
-var jwtAudience = jwtSettings["Audience"]
-    ?? throw new InvalidOperationException("JwtSettings:Audience is required.");
-
-builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-    .AddJwtBearer(options =>
+// Validate access tokens with OpenIddict. Tokens are issued by OpenIddict in the identity service (authorization code
+// flow with PKCE); this API only validates them, so no signing secret is configured here.
+// Required settings throw at startup; there are no fallback values.
+// Packages: OpenIddict.Validation.AspNetCore and OpenIddict.Validation.SystemNetHttp.
+builder.Services.AddOpenIddict()
+    .AddValidation(options =>
     {
-        options.TokenValidationParameters = new TokenValidationParameters
-        {
-            ValidateIssuerSigningKey = true,
-            IssuerSigningKey = new SymmetricSecurityKey(secretKey),
-            ValidateIssuer = true,
-            ValidIssuer = jwtIssuer,
-            ValidateAudience = true,
-            ValidAudience = jwtAudience,
-            ClockSkew = TimeSpan.Zero
-        };
+        options.SetIssuer(builder.Configuration["Identity:Authority"]
+            ?? throw new InvalidOperationException("Identity:Authority is required."));
+        options.AddAudiences(builder.Configuration["Identity:Audience"]
+            ?? throw new InvalidOperationException("Identity:Audience is required."));
+        options.UseSystemNetHttp();
+        options.UseAspNetCore();
     });
+
+builder.Services.AddAuthentication(OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme);
 
 // Shipping and completing an order is warehouse work: a customer must not mark an order as shipped
 builder.Services.AddAuthorizationBuilder()
@@ -785,9 +774,10 @@ public static class OrderEndpoints
         return aggregate != null ? Results.Ok(aggregate) : Results.NotFound();
     }
 
+    // OpenIddict keeps the JWT claim names, so the user id is the "sub" claim.
     // Returns an empty string when the claim is missing; no order has an empty owner, so the check fails closed
     private static string GetCustomerId(ClaimsPrincipal user) =>
-        user.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? string.Empty;
+        user.FindFirst("sub")?.Value ?? string.Empty;
 }
 
 // ============================================================================

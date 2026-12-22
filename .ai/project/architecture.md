@@ -189,33 +189,38 @@ public sealed class CreateItemCommandHandler(
 
 ## Data Access Pattern
 
-**NO explicit Repository interfaces.** Handlers use EF Core primitives on the named DbSet properties of `IDataContext`:
+**NO explicit Repository interfaces.** Handlers use EF Core primitives on the named DbSet properties of `IDataContext`. Every lookup of owned data filters on the caller's owner (`.ai/patterns/cqrs-patterns.md`, Owner Scoping):
 
 ```csharp
 // Create
-var entity = new Entities.{Entity} { {Entity}Id = Guid.NewGuid(), /* properties */ };
+var entity = new Entities.{Entity} { {Entity}Id = Guid.NewGuid(), OwnerId = command.OwnerId, /* properties */ };
 dataContext.{Entities}.Add(entity);
 await dataContext.SaveChangesAsync(cancellationToken);
 
 // Read single — project straight to the model when no entity is needed outside the handler
 var model = await dataContext.{Entities}
-    .Where(e => e.{Entity}Id == query.{Entity}Id)
+    .Where(e => e.{Entity}Id == query.{Entity}Id && e.OwnerId == query.OwnerId)
     .Select(e => new Models.{Entity}(/* map e to the model */))
     .FirstOrDefaultAsync(cancellationToken);
 
 // Read list
 var models = await dataContext.{Entities}
+    .Where(e => e.OwnerId == query.OwnerId)
     .OrderBy(e => e.Name)
     .Select(e => new Models.{Entity}(/* map e to the model */))
     .ToListAsync(cancellationToken);
 
 // Update — change tracker detects mutations on tracked entities; no Update() call
-var entity = await dataContext.{Entities}.FirstOrDefaultAsync(e => e.{Entity}Id == command.{Entity}Id, cancellationToken);
+var entity = await dataContext.{Entities}.FirstOrDefaultAsync(
+    e => e.{Entity}Id == command.{Entity}Id && e.OwnerId == command.OwnerId,
+    cancellationToken);
 entity.Name = command.Name;
 await dataContext.SaveChangesAsync(cancellationToken);
 
 // Delete
-var entity = await dataContext.{Entities}.FirstOrDefaultAsync(e => e.{Entity}Id == command.{Entity}Id, cancellationToken);
+var entity = await dataContext.{Entities}.FirstOrDefaultAsync(
+    e => e.{Entity}Id == command.{Entity}Id && e.OwnerId == command.OwnerId,
+    cancellationToken);
 dataContext.{Entities}.Remove(entity);
 await dataContext.SaveChangesAsync(cancellationToken);
 ```
@@ -301,7 +306,7 @@ Each entity gets one endpoints class, `Services/Endpoints/{Entities}Endpoints.cs
 ### Endpoints and the API host
 
 - The `Services` project holds endpoint groups. The `Service.Api` host composes them. Route groups use `MapGroup("/{entities}")`, `WithTags`, an API version set, and `RequireRateLimiting(RateLimits.Api)`.
-- The routes declare no authorization of their own. The host applies the default authorization policy (`AuthorizationOptions.FallbackPolicy`). Outside Development the host refuses to start unless that policy is configured or `Security:AllowAnonymous` is `true` (rule 23). No authentication scheme is scaffolded. [CUSTOMIZE: the authentication model]
+- A route group over owned data calls `RequireAuthorization()`. The scaffold's sample routes hold no owned data and declare no authorization of their own; the host applies the default authorization policy (`AuthorizationOptions.FallbackPolicy`). Outside Development the host refuses to start unless that policy is configured or `Security:AllowAnonymous` is `true` (rule 23). No authentication scheme is scaffolded. [CUSTOMIZE: the authentication model]
 - Every route declares its responses with `.Produces` and `.ProducesValidationProblem()`. Rate-limited routes also declare `429`.
 - Request bodies are the `Models` request records (`Create{Entity}Request`, `Update{Entity}Request`), validated by `.WithValidation<T>()` (`Services/Extensions/ValidationExtensions.cs`).
 - The OpenAPI document has three transformers: the document transformer sets the server URL, the schema transformer maps .NET types to JSON schema types, and an operation transformer declares the `api-version` query parameter.

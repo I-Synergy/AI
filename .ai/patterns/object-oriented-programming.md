@@ -14,6 +14,7 @@ Object-Oriented Programming is a programming paradigm based on the concept of "o
 
 ```csharp
 // ✅ CORRECT - Single responsibility
+// ownerId is the caller's owner from the validated token; every lookup filters on it, so a foreign row is a missing row
 public sealed class {Entity}Repository
 {
     private readonly DataContext _dataContext;
@@ -23,9 +24,9 @@ public sealed class {Entity}Repository
         _dataContext = dataContext;
     }
 
-    public async Task<{Entity}> GetByIdAsync(Guid id, CancellationToken ct)
+    public async Task<{Entity}> GetByIdAsync(Guid id, Guid ownerId, CancellationToken ct)
     {
-        return await _dataContext.{Entities}.FirstOrDefaultAsync(e => e.{Entity}Id == id, ct);
+        return await _dataContext.{Entities}.FirstOrDefaultAsync(e => e.{Entity}Id == id && e.OwnerId == ownerId, ct);
     }
 }
 
@@ -45,7 +46,7 @@ public sealed class {Entity}Validator
 public sealed class {Entity}Manager
 {
     // Data access
-    public async Task<{Entity}> GetByIdAsync(Guid id) { /* ... */ }
+    public async Task<{Entity}> GetByIdAsync(Guid id, Guid ownerId) { /* ... */ }
 
     // Validation
     public bool IsValid({Entity} {entity}) { /* ... */ }
@@ -188,19 +189,19 @@ public sealed class ReadOnlyDocument : Document
 // ✅ CORRECT - Segregated interfaces
 public interface IReadable<T>
 {
-    Task<T> GetByIdAsync(Guid id, CancellationToken ct);
-    Task<List<T>> GetAllAsync(CancellationToken ct);
+    Task<T> GetByIdAsync(Guid id, Guid ownerId, CancellationToken ct);
+    Task<List<T>> GetAllAsync(Guid ownerId, CancellationToken ct);
 }
 
 public interface IWritable<T>
 {
     Task<Guid> CreateAsync(T item, CancellationToken ct);
-    Task UpdateAsync(T item, CancellationToken ct);
+    Task UpdateAsync(T item, Guid ownerId, CancellationToken ct);
 }
 
 public interface IDeletable
 {
-    Task DeleteAsync(Guid id, CancellationToken ct);
+    Task DeleteAsync(Guid id, Guid ownerId, CancellationToken ct);
 }
 
 // Read-only repository only implements what it needs
@@ -213,14 +214,14 @@ public sealed class ReadOnly{Entity}Repository : IReadable<{Entity}>
         _dataContext = dataContext;
     }
 
-    public async Task<{Entity}> GetByIdAsync(Guid id, CancellationToken ct)
+    public async Task<{Entity}> GetByIdAsync(Guid id, Guid ownerId, CancellationToken ct)
     {
-        return await _dataContext.{Entities}.FirstOrDefaultAsync(e => e.{Entity}Id == id, ct);
+        return await _dataContext.{Entities}.FirstOrDefaultAsync(e => e.{Entity}Id == id && e.OwnerId == ownerId, ct);
     }
 
-    public async Task<List<{Entity}>> GetAllAsync(CancellationToken ct)
+    public async Task<List<{Entity}>> GetAllAsync(Guid ownerId, CancellationToken ct)
     {
-        return await _dataContext.Set<{Entity}>().ToListAsync(ct);
+        return await _dataContext.Set<{Entity}>().Where(e => e.OwnerId == ownerId).ToListAsync(ct);
     }
 }
 
@@ -234,14 +235,14 @@ public sealed class {Entity}Repository : IReadable<{Entity}>, IWritable<{Entity}
         _dataContext = dataContext;
     }
 
-    public async Task<{Entity}> GetByIdAsync(Guid id, CancellationToken ct)
+    public async Task<{Entity}> GetByIdAsync(Guid id, Guid ownerId, CancellationToken ct)
     {
-        return await _dataContext.{Entities}.FirstOrDefaultAsync(e => e.{Entity}Id == id, ct);
+        return await _dataContext.{Entities}.FirstOrDefaultAsync(e => e.{Entity}Id == id && e.OwnerId == ownerId, ct);
     }
 
-    public async Task<List<{Entity}>> GetAllAsync(CancellationToken ct)
+    public async Task<List<{Entity}>> GetAllAsync(Guid ownerId, CancellationToken ct)
     {
-        return await _dataContext.Set<{Entity}>().ToListAsync(ct);
+        return await _dataContext.Set<{Entity}>().Where(e => e.OwnerId == ownerId).ToListAsync(ct);
     }
 
     public async Task<Guid> CreateAsync({Entity} item, CancellationToken ct)
@@ -251,18 +252,18 @@ public sealed class {Entity}Repository : IReadable<{Entity}>, IWritable<{Entity}
         return item.{Entity}Id;
     }
 
-    public async Task UpdateAsync({Entity} item, CancellationToken ct)
+    public async Task UpdateAsync({Entity} item, Guid ownerId, CancellationToken ct)
     {
-        var entity = await _dataContext.{Entities}.FirstOrDefaultAsync(b => b.{Entity}Id == item.{Entity}Id, ct);
+        var entity = await _dataContext.{Entities}.FirstOrDefaultAsync(b => b.{Entity}Id == item.{Entity}Id && b.OwnerId == ownerId, ct);
         if (entity is null) throw new ResourceNotFoundException("{Entity} not found.");
         entity.Name = item.Name;
         entity.Amount = item.Amount;
         await _dataContext.SaveChangesAsync(ct);
     }
 
-    public async Task DeleteAsync(Guid id, CancellationToken ct)
+    public async Task DeleteAsync(Guid id, Guid ownerId, CancellationToken ct)
     {
-        var entity = await _dataContext.{Entities}.FirstOrDefaultAsync(e => e.{Entity}Id == id, ct);
+        var entity = await _dataContext.{Entities}.FirstOrDefaultAsync(e => e.{Entity}Id == id && e.OwnerId == ownerId, ct);
         if (entity is null) throw new ResourceNotFoundException("{Entity} not found.");
         _dataContext.{Entities}.Remove(entity);
         await _dataContext.SaveChangesAsync(ct);
@@ -272,11 +273,11 @@ public sealed class {Entity}Repository : IReadable<{Entity}>, IWritable<{Entity}
 // ❌ WRONG - Fat interface forces unnecessary implementation
 public interface IRepository<T>
 {
-    Task<T> GetByIdAsync(Guid id, CancellationToken ct);
-    Task<List<T>> GetAllAsync(CancellationToken ct);
+    Task<T> GetByIdAsync(Guid id, Guid ownerId, CancellationToken ct);
+    Task<List<T>> GetAllAsync(Guid ownerId, CancellationToken ct);
     Task<Guid> CreateAsync(T item, CancellationToken ct);
-    Task UpdateAsync(T item, CancellationToken ct);
-    Task DeleteAsync(Guid id, CancellationToken ct);
+    Task UpdateAsync(T item, Guid ownerId, CancellationToken ct);
+    Task DeleteAsync(Guid id, Guid ownerId, CancellationToken ct);
     Task BulkInsertAsync(List<T> items, CancellationToken ct);
     Task<int> CountAsync(CancellationToken ct);
     Task<bool> ExistsAsync(Guid id, CancellationToken ct);
@@ -290,7 +291,7 @@ public sealed class ReadOnlyRepository : IRepository<{Entity}>
         throw new NotSupportedException(); // Forced to implement!
     }
 
-    public async Task UpdateAsync({Entity} item, CancellationToken ct)
+    public async Task UpdateAsync({Entity} item, Guid ownerId, CancellationToken ct)
     {
         throw new NotSupportedException(); // Forced to implement!
     }
@@ -1020,6 +1021,7 @@ services.AddScoped<I{Entity}Calculator>(sp =>
 public interface I{Entity}ManagementFacade
 {
     Task<{Entity}Summary> Create{Entity}With{ChildEntities}Async(
+        Guid ownerId,
         string {entity}Name,
         decimal {entity}Amount,
         List<{ChildEntity}Data> {childEntities},
@@ -1049,6 +1051,7 @@ public sealed class {Entity}ManagementFacade : I{Entity}ManagementFacade
     }
 
     public async Task<{Entity}Summary> Create{Entity}With{ChildEntities}Async(
+        Guid ownerId,
         string {entity}Name,
         decimal {entity}Amount,
         List<{ChildEntity}Data> {childEntities},
@@ -1059,6 +1062,7 @@ public sealed class {Entity}ManagementFacade : I{Entity}ManagementFacade
 
         // Step 1: Create {entity}
         var create{Entity}Command = new Create{Entity}Command(
+            ownerId,
             {entity}Name,
             {entity}Amount,
             DateTimeOffset.UtcNow);
@@ -1070,6 +1074,7 @@ public sealed class {Entity}ManagementFacade : I{Entity}ManagementFacade
         {
             var create{ChildEntity}Command = new Create{ChildEntity}Command(
                 {entity}Response.{Entity}Id,
+                ownerId,
                 {childEntity}Data.Name,
                 {childEntity}Data.Amount,
                 {childEntity}Data.TargetDate);
@@ -1078,7 +1083,7 @@ public sealed class {Entity}ManagementFacade : I{Entity}ManagementFacade
         }
 
         // Step 3: Get {entity} details
-        var get{Entity}Query = new Get{Entity}ByIdQuery({entity}Response.{Entity}Id);
+        var get{Entity}Query = new Get{Entity}ByIdQuery({entity}Response.{Entity}Id, ownerId);
         var {entity} = await _get{Entity}Handler.HandleAsync(get{Entity}Query, ct);
 
         // Step 4: Calculate summary
@@ -1103,7 +1108,7 @@ public record {Entity}Summary(Guid {Entity}Id, string Name, decimal Total, decim
 // ✅ CORRECT - Proxy pattern (caching proxy)
 public interface I{Entity}Service
 {
-    Task<{Entity}> Get{Entity}Async(Guid {entity}Id, CancellationToken ct);
+    Task<{Entity}> Get{Entity}Async(Guid {entity}Id, Guid ownerId, CancellationToken ct);
 }
 
 public sealed class {Entity}Service : I{Entity}Service
@@ -1115,9 +1120,9 @@ public sealed class {Entity}Service : I{Entity}Service
         _dataContext = dataContext;
     }
 
-    public async Task<{Entity}> Get{Entity}Async(Guid {entity}Id, CancellationToken ct)
+    public async Task<{Entity}> Get{Entity}Async(Guid {entity}Id, Guid ownerId, CancellationToken ct)
     {
-        return await _dataContext.{Entities}.FirstOrDefaultAsync(e => e.{Entity}Id == {entity}Id, ct);
+        return await _dataContext.{Entities}.FirstOrDefaultAsync(e => e.{Entity}Id == {entity}Id && e.OwnerId == ownerId, ct);
     }
 }
 
@@ -1134,9 +1139,10 @@ public sealed class Caching{Entity}ServiceProxy : I{Entity}Service
         _cache = cache;
     }
 
-    public async Task<{Entity}> Get{Entity}Async(Guid {entity}Id, CancellationToken ct)
+    public async Task<{Entity}> Get{Entity}Async(Guid {entity}Id, Guid ownerId, CancellationToken ct)
     {
-        var cacheKey = $"{entity}:{entity}Id";
+        // The owner is part of the key: a key on the id alone would serve one owner's row to another
+        var cacheKey = $"{entity}:{ownerId}:{{entity}Id}";
         var cached = await _cache.GetStringAsync(cacheKey, ct);
 
         if (cached is not null)
@@ -1144,7 +1150,7 @@ public sealed class Caching{Entity}ServiceProxy : I{Entity}Service
             return JsonSerializer.Deserialize<{Entity}>(cached)!;
         }
 
-        var {entity} = await _realService.Get{Entity}Async({entity}Id, ct);
+        var {entity} = await _realService.Get{Entity}Async({entity}Id, ownerId, ct);
 
         await _cache.SetStringAsync(
             cacheKey,
@@ -1285,7 +1291,7 @@ public sealed class {Entity}CacheInvalidationObserver : I{Entity}Observer
 
     public async Task On{Entity}ChangedAsync({Entity} {entity}, CancellationToken ct)
     {
-        var cacheKey = $"{entity}:{entity}.{Entity}Id}";
+        var cacheKey = $"{entity}:{{entity}.OwnerId}:{{entity}.{Entity}Id}";
         await _cache.RemoveAsync(cacheKey, ct);
     }
 }
@@ -1331,6 +1337,7 @@ public interface ICommandHandler<TCommand, TResponse>
 }
 
 public sealed record Create{Entity}Command(
+    Guid OwnerId,
     string Name,
     decimal Amount,
     DateTimeOffset StartDate
@@ -1358,6 +1365,7 @@ public sealed class Create{Entity}CommandHandler : ICommandHandler<Create{Entity
         var {entity} = new {Entity}
         {
             {Entity}Id = Guid.NewGuid(),
+            OwnerId = command.OwnerId,
             Name = command.Name,
             Amount = command.Amount,
             StartDate = command.StartDate,
@@ -1380,17 +1388,17 @@ public sealed class Create{Entity}CommandHandler : ICommandHandler<Create{Entity
 // ✅ CORRECT - Template method pattern
 public abstract class ReportGenerator
 {
-    public async Task<byte[]> GenerateReportAsync(Guid {entity}Id, CancellationToken ct)
+    public async Task<byte[]> GenerateReportAsync(Guid {entity}Id, Guid ownerId, CancellationToken ct)
     {
         // Template method defining the algorithm
-        var data = await FetchDataAsync({entity}Id, ct);
+        var data = await FetchDataAsync({entity}Id, ownerId, ct);
         var processedData = ProcessData(data);
         ValidateData(processedData);
         var formatted = FormatData(processedData);
         return await RenderAsync(formatted, ct);
     }
 
-    protected abstract Task<{Entity}Data> FetchDataAsync(Guid {entity}Id, CancellationToken ct);
+    protected abstract Task<{Entity}Data> FetchDataAsync(Guid {entity}Id, Guid ownerId, CancellationToken ct);
     protected abstract Processed{Entity}Data ProcessData({Entity}Data data);
     protected abstract string FormatData(Processed{Entity}Data data);
     protected abstract Task<byte[]> RenderAsync(string formatted, CancellationToken ct);
@@ -1412,9 +1420,10 @@ public sealed class PdfReportGenerator : ReportGenerator
         _dataContext = dataContext;
     }
 
-    protected override async Task<{Entity}Data> FetchDataAsync(Guid {entity}Id, CancellationToken ct)
+    protected override async Task<{Entity}Data> FetchDataAsync(Guid {entity}Id, Guid ownerId, CancellationToken ct)
     {
-        var {entity} = await _dataContext.{Entities}.FirstOrDefaultAsync(e => e.{Entity}Id == {entity}Id, ct);
+        var {entity} = await _dataContext.{Entities}.FirstOrDefaultAsync(e => e.{Entity}Id == {entity}Id && e.OwnerId == ownerId, ct)
+            ?? throw new ResourceNotFoundException("{Entity} not found.");
         return new {Entity}Data({entity}.Name, {entity}.Amount);
     }
 

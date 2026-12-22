@@ -199,9 +199,9 @@ dotnet run
 1. **Create SignalR Hub** (`Hubs/DataHub.cs`):
 
 ```csharp
-// Signed-in callers only (requires AddAuthentication). The hub has no public methods: every connected client
-// can call a public hub method, so a send method would let any client write to all dashboards.
-[Authorize]
+// Administrators only (requires AddAuthentication). The hub has no public methods, so a connected client cannot send.
+// Only the server sends, through IHubContext.
+[Authorize(Roles = "Administrator")]
 public class DataHub : Hub;
 ```
 

@@ -14,7 +14,7 @@ builder.Services
     .AddCookie(options =>
     {
         options.LoginPath = "/login";
-        options.LogoutPath = "/logout";
+        // No LogoutPath: the cookie handler answers that path for any HTTP method, which would reopen GET sign-out
         options.AccessDeniedPath = "/unauthorized";
     });
 
@@ -430,20 +430,38 @@ public class LoginModel
 
 ### Logout Endpoint
 
-```csharp
-// Pages/Logout.cshtml (in Blazor Server)
-@page "/logout"
-@using Microsoft.AspNetCore.Identity
-@inject SignInManager<IdentityUser> SignInManager
-@inject NavigationManager Navigation
+Sign-out is a POST that validates the antiforgery token. A GET endpoint would let any page on another site sign the user out, so there is no GET route.
 
-@code {
-    protected override async Task OnInitializedAsync()
+```csharp
+// Program.cs
+app.MapPost("/logout", async (
+    HttpContext httpContext,
+    SignInManager<IdentityUser> signInManager,
+    IAntiforgery antiforgery) =>
+{
+    try
     {
-        await SignInManager.SignOutAsync();
-        Navigation.NavigateTo("/");
+        await antiforgery.ValidateRequestAsync(httpContext);
     }
-}
+    catch (AntiforgeryValidationException)
+    {
+        // The form token is missing or forged. Left uncaught, this exception is answered as 500.
+        return Results.BadRequest();
+    }
+
+    await signInManager.SignOutAsync();
+    return Results.Redirect("/");
+})
+.WithName("SignOutUser")
+.Produces(StatusCodes.Status302Found)
+.Produces(StatusCodes.Status400BadRequest);
+```
+
+```razor
+<form method="post" action="/logout">
+    <AntiforgeryToken />
+    <button type="submit">Sign out</button>
+</form>
 ```
 
 ## Claims-Based Authorization

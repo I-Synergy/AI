@@ -879,10 +879,13 @@ public static class {Entity}EndpointsV1
         this IEndpointRouteBuilder app,
         ApiVersionSet versionSet)
     {
+        // Every route in the group requires an authenticated caller. The handlers below still have to scope each
+        // lookup to the caller's owner: authentication alone does not stop one user reading another user's record.
         var group = app.MapGroup("/v1/{entities}")
             .WithApiVersionSet(versionSet)
             .HasApiVersion(1.0)
-            .WithTags("{Entities} V1");
+            .WithTags("{Entities} V1")
+            .RequireAuthorization();
 
         group.MapPost("/", Create{Entity}V1);
         group.MapGet("/{id:guid}", Get{Entity}V1);
@@ -915,10 +918,12 @@ public static class {Entity}EndpointsV2
         this IEndpointRouteBuilder app,
         ApiVersionSet versionSet)
     {
+        // Same rule as V1: an authenticated caller for every route, and each lookup scoped to that caller's owner.
         var group = app.MapGroup("/v2/{entities}")
             .WithApiVersionSet(versionSet)
             .HasApiVersion(2.0)
-            .WithTags("{Entities} V2");
+            .WithTags("{Entities} V2")
+            .RequireAuthorization();
 
         group.MapPost("/", Create{Entity}V2); // Enhanced version
         group.MapGet("/{id:guid}", Get{Entity}V2); // Enhanced version

@@ -1,9 +1,10 @@
 // File: {ApplicationName}.Services/Endpoints/{Entities}Endpoints.cs
-// Shape: the rendered Items sample (ItemsEndpoints.cs). One endpoints class per entity.
-// The routes declare no authorization of their own. The host's default authorization policy applies, and the host
-// refuses to start outside Development without one. Add .RequireAuthorization() and
-// .Produces(StatusCodes.Status401Unauthorized) only on a route that needs its own policy.
+// Shape: the rendered Items sample (ItemsEndpoints.cs), plus authentication and owner scoping, which the sample does
+// not have. One endpoints class per entity.
+// The route group requires an authenticated caller. Each handler method takes the owner from the validated token and
+// passes it into the command or query; the body, the query string and the route never supply it.
 
+using System.Security.Claims;
 using Asp.Versioning;
 using Asp.Versioning.Builder;
 using ISynergy.Framework.CQRS.Abstractions.Commands;
@@ -27,6 +28,10 @@ namespace {ApplicationName}.Services.Endpoints;
 /// <summary>
 /// Defines the endpoints for {entity} operations.
 /// </summary>
+/// <remarks>
+/// Every route requires an authenticated caller and is scoped to that caller's owner. A row of another owner answers
+/// as a missing row (404).
+/// </remarks>
 public static class {Entities}Endpoints
 {
     /// <summary>
@@ -51,11 +56,13 @@ public static class {Entities}Endpoints
             .WithDisplayName("{Entities}")
             .WithTags("{Entities}")
             .WithApiVersionSet(version)
+            .RequireAuthorization()
             .RequireRateLimiting(RateLimits.Api);
 
         group.MapPost("", Add{Entity}Async)
             .WithSummary("Create {entity}")
             .WithDescription("Creates the {entity} from the provided details")
+            .Produces(StatusCodes.Status401Unauthorized)
             .Produces(StatusCodes.Status429TooManyRequests)
             .Accepts<Models.Create{Entity}Request>("application/json")
             .WithValidation<Models.Create{Entity}Request>()
@@ -65,6 +72,7 @@ public static class {Entities}Endpoints
         group.MapGet("{id:guid}", Get{Entity}ByIdAsync)
             .WithSummary("Get {entity} by ID")
             .WithDescription("Retrieves a specific {entity} by its unique identifier")
+            .Produces(StatusCodes.Status401Unauthorized)
             .Produces(StatusCodes.Status429TooManyRequests)
             .Produces<Models.{Entity}>(StatusCodes.Status200OK)
             .Produces(StatusCodes.Status404NotFound);
@@ -72,6 +80,7 @@ public static class {Entities}Endpoints
         group.MapGet("", Get{Entities}ListAsync)
             .WithSummary("Get {entities} by page")
             .WithDescription("Retrieves one page of {entities}, ordered by name. The page size is capped at the server maximum.")
+            .Produces(StatusCodes.Status401Unauthorized)
             .Produces(StatusCodes.Status429TooManyRequests)
             .Produces<Models.{Entity}Page>(StatusCodes.Status200OK)
             .Produces(StatusCodes.Status400BadRequest);
@@ -79,6 +88,7 @@ public static class {Entities}Endpoints
         group.MapPut("", Update{Entity}Async)
             .WithSummary("Update {entity}")
             .WithDescription("Updates the {entity} from the provided details")
+            .Produces(StatusCodes.Status401Unauthorized)
             .Produces(StatusCodes.Status429TooManyRequests)
             .Accepts<Models.Update{Entity}Request>("application/json")
             .WithValidation<Models.Update{Entity}Request>()
@@ -89,6 +99,7 @@ public static class {Entities}Endpoints
         group.MapDelete("{id:guid}", Delete{Entity}Async)
             .WithSummary("Delete {entity}")
             .WithDescription("Deletes the {entity} with the given identifier")
+            .Produces(StatusCodes.Status401Unauthorized)
             .Produces(StatusCodes.Status429TooManyRequests)
             .Produces(StatusCodes.Status204NoContent)
             .Produces(StatusCodes.Status404NotFound)
@@ -101,15 +112,17 @@ public static class {Entities}Endpoints
     /// Creates the {entity}.
     /// </summary>
     /// <param name="handler">The command handler.</param>
+    /// <param name="user">The authenticated caller.</param>
     /// <param name="request">The request body.</param>
     /// <param name="cancellationToken">Cancels the operation.</param>
     /// <returns>201 with the new identifier, or a validation problem when the handler refuses the command.</returns>
     public static async Task<Results<Created<Guid>, ValidationProblem>> Add{Entity}Async(
         [FromServices] ICommandHandler<Create{Entity}Command, Create{Entity}Response> handler,
+        ClaimsPrincipal user,
         [FromBody] Models.Create{Entity}Request request,
         CancellationToken cancellationToken = default)
     {
-        var command = new Create{Entity}Command(request.Name, request.Description);
+        var command = new Create{Entity}Command(CallerOwnerId(user), request.Name, request.Description);
 
         try
         {
@@ -126,15 +139,17 @@ public static class {Entities}Endpoints
     /// Retrieves the {entity} with the given identifier.
     /// </summary>
     /// <param name="handler">The query handler.</param>
+    /// <param name="user">The authenticated caller.</param>
     /// <param name="id">The identifier of the {entity}.</param>
     /// <param name="cancellationToken">Cancels the operation.</param>
-    /// <returns>200 with the {entity}, or 404 when it does not exist.</returns>
+    /// <returns>200 with the {entity}, or 404 when it does not exist or belongs to another owner.</returns>
     public static async Task<Results<Ok<Models.{Entity}>, NotFound>> Get{Entity}ByIdAsync(
         [FromServices] IQueryHandler<Get{Entity}ByIdQuery, Get{Entity}ByIdResponse> handler,
+        ClaimsPrincipal user,
         [FromRoute] Guid id,
         CancellationToken cancellationToken = default)
     {
-        var response = await handler.HandleAsync(new Get{Entity}ByIdQuery(id), cancellationToken);
+        var response = await handler.HandleAsync(new Get{Entity}ByIdQuery(id, CallerOwnerId(user)), cancellationToken);
 
         if (response.{Entity} is null)
             return TypedResults.NotFound();
@@ -146,18 +161,20 @@ public static class {Entities}Endpoints
     /// Retrieves one page of {entities}.
     /// </summary>
     /// <param name="handler">The query handler.</param>
+    /// <param name="user">The authenticated caller.</param>
     /// <param name="page">The one-based page number. A value below 1 is read as 1.</param>
     /// <param name="pageSize">The number of rows requested. A value above the server maximum is reduced to it.</param>
     /// <param name="cancellationToken">Cancels the operation.</param>
     /// <returns>200 with the page and the paging values that were applied.</returns>
     public static async Task<Ok<Models.{Entity}Page>> Get{Entities}ListAsync(
         [FromServices] IQueryHandler<Get{Entities}ListQuery, Get{Entities}ListResponse> handler,
+        ClaimsPrincipal user,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = PagingLimits.DefaultPageSize,
         CancellationToken cancellationToken = default)
     {
         var response = await handler.HandleAsync(
-            new Get{Entities}ListQuery(Page: page, PageSize: pageSize),
+            new Get{Entities}ListQuery(OwnerId: CallerOwnerId(user), Page: page, PageSize: pageSize),
             cancellationToken);
 
         return TypedResults.Ok(response.Page);
@@ -167,15 +184,22 @@ public static class {Entities}Endpoints
     /// Updates the {entity}.
     /// </summary>
     /// <param name="handler">The command handler.</param>
+    /// <param name="user">The authenticated caller.</param>
     /// <param name="request">The request body, including the identifier of the {entity}.</param>
     /// <param name="cancellationToken">Cancels the operation.</param>
-    /// <returns>200 with the result, 404 when the {entity} does not exist, or a validation problem.</returns>
+    /// <returns>200 with the result, 404 when the {entity} does not exist or belongs to another owner, or a validation problem.</returns>
     public static async Task<Results<Ok<bool>, NotFound, ValidationProblem>> Update{Entity}Async(
         [FromServices] ICommandHandler<Update{Entity}Command, Update{Entity}Response> handler,
+        ClaimsPrincipal user,
         [FromBody] Models.Update{Entity}Request request,
         CancellationToken cancellationToken = default)
     {
-        var command = new Update{Entity}Command(request.{Entity}Id, request.Name, request.Description, request.Status);
+        var command = new Update{Entity}Command(
+            request.{Entity}Id,
+            CallerOwnerId(user),
+            request.Name,
+            request.Description,
+            request.Status);
 
         try
         {
@@ -196,17 +220,19 @@ public static class {Entities}Endpoints
     /// Deletes the {entity} with the given identifier.
     /// </summary>
     /// <param name="handler">The command handler.</param>
+    /// <param name="user">The authenticated caller.</param>
     /// <param name="id">The identifier of the {entity}.</param>
     /// <param name="cancellationToken">Cancels the operation.</param>
-    /// <returns>204 when deleted, 404 when the {entity} does not exist, or a validation problem.</returns>
+    /// <returns>204 when deleted, 404 when the {entity} does not exist or belongs to another owner, or a validation problem.</returns>
     public static async Task<Results<NoContent, NotFound, ValidationProblem>> Delete{Entity}Async(
         [FromServices] ICommandHandler<Delete{Entity}Command, Delete{Entity}Response> handler,
+        ClaimsPrincipal user,
         [FromRoute] Guid id,
         CancellationToken cancellationToken = default)
     {
         try
         {
-            await handler.HandleAsync(new Delete{Entity}Command(id), cancellationToken);
+            await handler.HandleAsync(new Delete{Entity}Command(id, CallerOwnerId(user)), cancellationToken);
             return TypedResults.NoContent();
         }
         catch (ResourceNotFoundException)
@@ -218,6 +244,16 @@ public static class {Entities}Endpoints
             return Refused(exception.Message);
         }
     }
+
+    /// <summary>
+    /// Reads the caller's owner identifier from the validated token. The route group requires authentication, so the
+    /// claim is present for every route here; a request never supplies it. A scheme that keeps the JWT claim names
+    /// (OpenIddict validation) carries it as <c>sub</c>.
+    /// </summary>
+    private static Guid CallerOwnerId(ClaimsPrincipal user) =>
+        Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)
+            ?? user.FindFirstValue("sub")
+            ?? throw new InvalidOperationException("The authenticated caller has no identifier claim."));
 
     /// <summary>
     /// Answers a refused command with the declared validation problem. Only the text of a
