@@ -514,17 +514,33 @@ window.getLocalStorage = (key) => {
 ### Code Patterns
 
 ```csharp
-// Hub (authenticated callers only; requires AddAuthentication)
+// Hub (authenticated callers only; requires AddAuthentication). Clients join only the group the server assigns them,
+// and only an administrator may send.
 [Authorize]
 public class NotificationHub : Hub
 {
-    // Every signed-in client can call this: bound the text and take the sender from the connection
+    // The claim your token carries for the tenant. Read on the server, never taken from the client.
+    private const string TenantClaim = "organization_id";
+
+    public override async Task OnConnectedAsync()
+    {
+        var tenant = Context.User?.FindFirst(TenantClaim)?.Value;
+        if (tenant is not null)
+            await Groups.AddToGroupAsync(Context.ConnectionId, tenant);
+
+        await base.OnConnectedAsync();
+    }
+
+    [Authorize(Roles = "Administrator")]
     public async Task SendNotification(string message)
     {
         if (string.IsNullOrWhiteSpace(message) || message.Length > 500)
             throw new HubException("Message must be 1 to 500 characters.");
 
-        await Clients.All.SendAsync("ReceiveNotification", Context.User?.Identity?.Name ?? "Unknown", message);
+        var tenant = Context.User?.FindFirst(TenantClaim)?.Value
+            ?? throw new HubException("The caller has no tenant.");
+
+        await Clients.Group(tenant).SendAsync("ReceiveNotification", Context.User?.Identity?.Name ?? "Unknown", message);
     }
 }
 

@@ -7,7 +7,7 @@
  * - ASP.NET Core Web API controllers and minimal APIs
  * - Wolverine message handling (commands/queries)
  * - MartenDB document storage
- * - JWT authentication and authorization
+ * - Token validation with OpenIddict, and authorization
  * - Request validation and error handling
  * - API versioning and OpenAPI documentation
  *
@@ -15,26 +15,19 @@
  * - ASP.NET Core 8.0+
  * - Wolverine for CQRS
  * - MartenDB for persistence
- * - JWT Bearer authentication
+ * - OpenIddict token validation
  * - Data Annotations and IValidatableObject for request validation
  *
  * Lines: ~550
  * Complexity: Intermediate
  */
 
-using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
-using Microsoft.AspNetCore.RateLimiting;
-using Microsoft.IdentityModel.Tokens;
-using System.IdentityModel.Tokens.Jwt;
-using System.Security.Claims;
-using System.Text;
-using System.Threading.RateLimiting;
 using System.ComponentModel.DataAnnotations;
 using Marten;
+using OpenIddict.Validation.AspNetCore;
 using Wolverine;
 
 // ============================================================================
@@ -48,54 +41,24 @@ builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddOpenApi();
 
-// Configure JWT authentication. Required settings throw at startup; there are no fallback values.
-var jwtSettings = builder.Configuration.GetSection("JwtSettings");
-var secretKey = Encoding.UTF8.GetBytes(jwtSettings["SecretKey"]
-    ?? throw new InvalidOperationException("JwtSettings:SecretKey is required (user secrets or environment variable)."));
-if (secretKey.Length < 32)
-    throw new InvalidOperationException("JwtSettings:SecretKey must be at least 32 bytes (256 bits).");
-var jwtIssuer = jwtSettings["Issuer"]
-    ?? throw new InvalidOperationException("JwtSettings:Issuer is required.");
-var jwtAudience = jwtSettings["Audience"]
-    ?? throw new InvalidOperationException("JwtSettings:Audience is required.");
-
-builder.Services.AddAuthentication(options =>
-{
-    options.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
-    options.DefaultChallengeScheme = JwtBearerDefaults.AuthenticationScheme;
-})
-.AddJwtBearer(options =>
-{
-    options.SaveToken = true;
-    options.TokenValidationParameters = new TokenValidationParameters
+// Validate access tokens with OpenIddict. Tokens are issued by OpenIddict in the identity service (authorization code
+// flow with PKCE); this API only validates them, so no signing secret is configured here.
+// Required settings throw at startup; there are no fallback values.
+// Packages: OpenIddict.Validation.AspNetCore and OpenIddict.Validation.SystemNetHttp.
+builder.Services.AddOpenIddict()
+    .AddValidation(options =>
     {
-        ValidateIssuerSigningKey = true,
-        IssuerSigningKey = new SymmetricSecurityKey(secretKey),
-        ValidateIssuer = true,
-        ValidIssuer = jwtIssuer,
-        ValidateAudience = true,
-        ValidAudience = jwtAudience,
-        ClockSkew = TimeSpan.Zero
-    };
-});
+        options.SetIssuer(builder.Configuration["Identity:Authority"]
+            ?? throw new InvalidOperationException("Identity:Authority is required."));
+        options.AddAudiences(builder.Configuration["Identity:Audience"]
+            ?? throw new InvalidOperationException("Identity:Audience is required."));
+        options.UseSystemNetHttp();
+        options.UseAspNetCore();
+    });
+
+builder.Services.AddAuthentication(OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme);
 
 builder.Services.AddAuthorization();
-builder.Services.AddSingleton<IPasswordHasher<User>, PasswordHasher<User>>();
-
-// Rate limit login attempts per client IP to slow brute-force attacks
-builder.Services.AddRateLimiter(options =>
-{
-    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-    options.AddPolicy("login", context =>
-        RateLimitPartition.GetFixedWindowLimiter(
-            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-            _ => new FixedWindowRateLimiterOptions
-            {
-                PermitLimit = 5,
-                Window = TimeSpan.FromMinutes(1),
-                QueueLimit = 0
-            }));
-});
 
 // Configure MartenDB. The connection string is required; there is no fallback password.
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
@@ -126,8 +89,7 @@ if (app.Environment.IsDevelopment())
     app.MapOpenApi();
 }
 
-app.UseAuthentication();   // identifies the caller, so the limiter can partition by it
-app.UseRateLimiter();
+app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
 
@@ -180,16 +142,6 @@ public class Post
     }
 }
 
-public class User
-{
-    public Guid Id { get; set; }
-    public string Email { get; set; } = string.Empty;
-    public string Name { get; set; } = string.Empty;
-    public string PasswordHash { get; set; } = string.Empty;
-    public string Role { get; set; } = "User";
-    public DateTime CreatedAt { get; set; }
-}
-
 // ============================================================================
 // COMMANDS & QUERIES
 // ============================================================================
@@ -224,8 +176,6 @@ public record GetPostsQuery(
 }
 
 public record GetPostByIdQuery(Guid Id);
-
-public record LoginCommand(string Email, string Password);
 
 // ============================================================================
 // DTOs
@@ -277,10 +227,6 @@ public sealed record UpdatePostRequest
 
     public List<string>? Tags { get; init; }
 }
-
-public record LoginRequest(string Email, string Password);
-
-public record LoginResponse(string Token, string Email, string Name);
 
 // ============================================================================
 // COMMAND HANDLERS
@@ -476,48 +422,8 @@ public class GetPostByIdHandler
 // AUTHENTICATION
 // ============================================================================
 
-public class AuthService
-{
-    private readonly IConfiguration _configuration;
-
-    public AuthService(IConfiguration configuration)
-    {
-        _configuration = configuration;
-    }
-
-    public string GenerateJwtToken(string userId, string email, string name, string role)
-    {
-        var jwtSettings = _configuration.GetSection("JwtSettings");
-        var secretKey = Encoding.UTF8.GetBytes(jwtSettings["SecretKey"]
-            ?? throw new InvalidOperationException("JwtSettings:SecretKey is required."));
-        var issuer = jwtSettings["Issuer"]
-            ?? throw new InvalidOperationException("JwtSettings:Issuer is required.");
-        var audience = jwtSettings["Audience"]
-            ?? throw new InvalidOperationException("JwtSettings:Audience is required.");
-
-        var tokenHandler = new JwtSecurityTokenHandler();
-        var tokenDescriptor = new SecurityTokenDescriptor
-        {
-            Subject = new ClaimsIdentity(new[]
-            {
-                new Claim(ClaimTypes.NameIdentifier, userId),
-                new Claim(ClaimTypes.Email, email),
-                new Claim(ClaimTypes.Name, name),
-                new Claim(ClaimTypes.Role, role)
-            }),
-            Issuer = issuer,
-            Audience = audience,
-            // Short-lived: a stolen access token cannot be revoked. Renew it with a refresh token.
-            Expires = DateTime.UtcNow.AddMinutes(15),
-            SigningCredentials = new SigningCredentials(
-                new SymmetricSecurityKey(secretKey),
-                SecurityAlgorithms.HmacSha256Signature)
-        };
-
-        var token = tokenHandler.CreateToken(tokenDescriptor);
-        return tokenHandler.WriteToken(token);
-    }
-}
+// Sign-in and token issuance belong to OpenIddict in the identity service. Add no password grant and no endpoint that
+// mints a token here. OpenIddict keeps the JWT claim names, so the controllers read "sub" and "name".
 
 // ============================================================================
 // CONTROLLERS
@@ -542,7 +448,7 @@ public class PostsController : ControllerBase
         [FromQuery] GetPostsQuery query)
     {
         // The handler returns published posts plus the caller's own drafts
-        var scoped = query with { CallerId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value };
+        var scoped = query with { CallerId = User.FindFirst("sub")?.Value };
 
         var result = await _messageBus.InvokeAsync<PagedResult<PostResponse>>(scoped);
         return Ok(result);
@@ -557,7 +463,7 @@ public class PostsController : ControllerBase
         var result = await _messageBus.InvokeAsync<PostResponse?>(query);
 
         // A draft is a 404 for everyone except its author
-        var callerId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        var callerId = User.FindFirst("sub")?.Value;
         if (result == null || (!result.IsPublished && result.AuthorId != callerId))
             return NotFound();
         return Ok(result);
@@ -570,10 +476,10 @@ public class PostsController : ControllerBase
     public async Task<ActionResult<PostResponse>> Create([FromBody] CreatePostRequest request)
     {
         // No shared fallback id: callers without the claim would own each other's posts
-        if (User.FindFirst(ClaimTypes.NameIdentifier)?.Value is not { Length: > 0 } userId)
+        if (User.FindFirst("sub")?.Value is not { Length: > 0 } userId)
             return Unauthorized();
 
-        var userName = User.FindFirst(ClaimTypes.Name)?.Value ?? "Unknown User";
+        var userName = User.FindFirst("name")?.Value ?? "Unknown User";
 
         var command = new CreatePostCommand(
             request.Title,
@@ -595,7 +501,7 @@ public class PostsController : ControllerBase
         Guid id,
         [FromBody] UpdatePostRequest request)
     {
-        if (User.FindFirst(ClaimTypes.NameIdentifier)?.Value is not { Length: > 0 } userId)
+        if (User.FindFirst("sub")?.Value is not { Length: > 0 } userId)
             return Unauthorized();
 
         var command = new UpdatePostCommand(
@@ -623,7 +529,7 @@ public class PostsController : ControllerBase
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Delete(Guid id)
     {
-        if (User.FindFirst(ClaimTypes.NameIdentifier)?.Value is not { Length: > 0 } userId)
+        if (User.FindFirst("sub")?.Value is not { Length: > 0 } userId)
             return Unauthorized();
 
         var command = new DeletePostCommand(id, userId);
@@ -638,55 +544,5 @@ public class PostsController : ControllerBase
         {
             return Forbid();
         }
-    }
-}
-
-[ApiController]
-[Route("api/[controller]")]
-public class AuthController : ControllerBase
-{
-    private readonly AuthService _authService;
-    private readonly IQuerySession _session;
-    private readonly IPasswordHasher<User> _passwordHasher;
-
-    public AuthController(
-        AuthService authService,
-        IQuerySession session,
-        IPasswordHasher<User> passwordHasher)
-    {
-        _authService = authService;
-        _session = session;
-        _passwordHasher = passwordHasher;
-    }
-
-    [EnableRateLimiting("login")]
-    [HttpPost("login")]
-    [ProducesResponseType(typeof(LoginResponse), StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
-    public async Task<ActionResult<LoginResponse>> Login(
-        [FromBody] LoginRequest request,
-        CancellationToken cancellationToken = default)
-    {
-        // Users are stored with a PasswordHasher<User> hash; no credentials are built in.
-        // Users are created by your registration flow, which calls HashPassword before storing.
-        var user = await _session.Query<User>()
-            .Where(x => x.Email == request.Email)
-            .FirstOrDefaultAsync(cancellationToken);
-
-        if (user == null ||
-            _passwordHasher.VerifyHashedPassword(user, user.PasswordHash, request.Password)
-                == PasswordVerificationResult.Failed)
-        {
-            return Unauthorized();
-        }
-
-        var token = _authService.GenerateJwtToken(
-            user.Id.ToString(),
-            user.Email,
-            user.Name,
-            user.Role);
-
-        return Ok(new LoginResponse(token, user.Email, user.Name));
     }
 }

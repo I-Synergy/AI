@@ -15,7 +15,7 @@ trigger:
       - tests/*
 
 pool:
-  vmImage: 'ubuntu-latest'
+  vmImage: 'ubuntu-24.04'
 
 variables:
   buildConfiguration: 'Release'
@@ -99,7 +99,7 @@ resources:
             - main
 
 pool:
-  vmImage: 'ubuntu-latest'
+  vmImage: 'ubuntu-24.04'
 
 variables:
   - group: '{ApplicationName}-Production' # Variable group in Azure DevOps

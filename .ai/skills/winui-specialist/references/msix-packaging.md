@@ -35,12 +35,18 @@ winapp package <build-output-dir> --cert ./devcert.pfx --self-contained
 
 ```yaml
 name: Build and Package
-on: [push]
+# Sign on release tags only, never on every push: a push-triggered job would read the signing certificate
+# for any branch. The job runs in a protected environment (required reviewers and tag rules set in the
+# repository settings), which is where the signing secrets live.
+on:
+  push:
+    tags: ['v*']
 permissions:
   contents: read
 jobs:
   build:
-    runs-on: windows-latest
+    runs-on: windows-2025
+    environment: msix-signing
     steps:
       # This job reads the signing certificate, so every action is pinned to a commit SHA
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

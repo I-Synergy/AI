@@ -434,9 +434,9 @@ public class ConnectionLog
  * using Microsoft.AspNetCore.Authorization;
  * using Microsoft.AspNetCore.SignalR;
  *
- * // Signed-in callers only (requires AddAuthentication). The hub has no public methods: every connected client can
- * // call a public hub method. Only the background service below sends, through IHubContext.
- * [Authorize]
+ * // Administrators only (requires AddAuthentication). The hub has no public methods, so a connected client cannot
+ * // send. Only the server sends, through IHubContext (the background service below).
+ * [Authorize(Roles = "Administrator")]
  * public class DataHub : Hub;
  *
  *
