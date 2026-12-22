@@ -387,9 +387,11 @@ else
     private LoginModel model = new();
     private string? errorMessage;
 
-    // Only same-site paths: an absolute or protocol-relative ReturnUrl would leave the site after sign-in
+    // Only same-site paths: an absolute or protocol-relative ReturnUrl would leave the site after sign-in.
+    // Browsers drop tabs and line breaks from a URL, so "/\t/evil.example" becomes "//evil.example": refuse control characters.
     private static bool IsLocalPath(string? url) =>
-        !string.IsNullOrEmpty(url) && url.StartsWith('/') && !url.StartsWith("//") && !url.StartsWith("/\\");
+        !string.IsNullOrEmpty(url) && url.StartsWith('/') && !url.StartsWith("//") && !url.StartsWith("/\\")
+        && !url.Any(char.IsControl);
 
     private async Task HandleLoginAsync()
     {

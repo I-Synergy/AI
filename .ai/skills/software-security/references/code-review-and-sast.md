@@ -10,7 +10,7 @@ Running SAST tooling and the security-focused code-review checklist. Load this w
 
 <Project>
   <PropertyGroup>
-    <!-- Enable security code analysis -->
+    <!-- Enable security code analysis. The analyzers ship with the SDK: no package reference, which would pin older rules -->
     <EnableNETAnalyzers>true</EnableNETAnalyzers>
     <AnalysisMode>All</AnalysisMode>
     <CodeAnalysisTreatWarningsAsErrors>true</CodeAnalysisTreatWarningsAsErrors>
@@ -20,7 +20,6 @@ Running SAST tooling and the security-focused code-review checklist. Load this w
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.CodeAnalysis.NetAnalyzers" Version="8.0.0" />
     <PackageReference Include="SecurityCodeScan.VS2019" Version="5.6.7" />
   </ItemGroup>
 </Project>

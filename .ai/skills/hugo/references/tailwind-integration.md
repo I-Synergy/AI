@@ -47,8 +47,9 @@ Hugo supports Tailwind CSS v4 through Hugo Pipes and the Tailwind CLI. This appr
 
 ```bash
 npm install -D tailwindcss@4.3.5 postcss@8.5.35 autoprefixer@10.7.1
-npx tailwindcss init
 ```
+
+Tailwind v4 has no `tailwindcss init` command: create the configuration file in step 3 by hand.
 
 ### 2. Configure Hugo (`hugo.yaml`)
 
@@ -206,8 +207,8 @@ module.exports = {
 ```html
 <head>
   <!-- ... existing head content ... -->
-  <!-- Pinned version. Add an integrity attribute (SRI) computed from this exact file -->
-  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.17.6/dist/cdn.min.js"></script>
+  <!-- Pinned version with an integrity attribute (SRI) computed from this exact file -->
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.17.6/dist/cdn.min.js" integrity="sha384-xIMl+lkjsDN8G/RIDBscY4bn6EwDgUiYfxXAt02gtaARqjJCvekwd9j1fMnY6n5x" crossorigin="anonymous"></script>
 </head>
 ```
 

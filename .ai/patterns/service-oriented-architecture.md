@@ -666,6 +666,8 @@ public sealed class {Entity}QueryService : I{Entity}QueryService
 
 ```csharp
 // ✅ CORRECT - Service orchestration
+using System.Security.Claims;
+
 namespace {ApplicationName}.Services.Orchestration;
 
 /// <summary>
@@ -695,9 +697,14 @@ public sealed class {Entity}CreationOrchestrator : I{Entity}CreationOrchestrator
     }
 
     public async Task<{Entity}CreationResult> Create{Entity}With{ChildEntities}Async(
+        ClaimsPrincipal caller,
         Create{Entity}With{ChildEntities}Request request,
         CancellationToken ct = default)
     {
+        // The identity comes from the authenticated caller, never from the request body.
+        var createdBy = caller.FindFirstValue(ClaimTypes.NameIdentifier)
+            ?? throw new UnauthorizedAccessException("The caller has no identity.");
+
         _logger.LogInformation(
             "Starting orchestrated {entity} creation for {Entity}Name",
             request.{Entity}Name);
@@ -733,13 +740,13 @@ public sealed class {Entity}CreationOrchestrator : I{Entity}CreationOrchestrator
             // Step 3: Send notification
             await _notificationService.Send{Entity}CreatedNotificationAsync(
                 {entity}Response.{Entity}Id,
-                request.CreatedBy,
+                createdBy,
                 ct);
 
             // Step 4: Audit
             await _auditService.Log{Entity}CreationAsync(
                 {entity}Response.{Entity}Id,
-                request.CreatedBy,
+                createdBy,
                 ct);
 
             _logger.LogInformation(
@@ -769,6 +776,8 @@ public sealed class {Entity}CreationOrchestrator : I{Entity}CreationOrchestrator
 
 ```csharp
 // ✅ CORRECT - Service choreography
+using System.Security.Claims;
+
 namespace {ApplicationName}.Services.Events;
 
 // {Entity} service publishes event (doesn't know about consumers)
@@ -778,9 +787,14 @@ public sealed class {Entity}Service : I{Entity}Service
     private readonly DataContext _dataContext;
 
     public async Task<Create{Entity}Response> Create{Entity}Async(
+        ClaimsPrincipal caller,
         Create{Entity}Request request,
         CancellationToken ct = default)
     {
+        // The identity comes from the authenticated caller, never from the request body.
+        var createdBy = caller.FindFirstValue(ClaimTypes.NameIdentifier)
+            ?? throw new UnauthorizedAccessException("The caller has no identity.");
+
         var {entity} = new {Entity}
         {
             {Entity}Id = Guid.NewGuid(),
@@ -798,7 +812,7 @@ public sealed class {Entity}Service : I{Entity}Service
                 {Entity}Id = {entity}.{Entity}Id,
                 Name = {entity}.Name,
                 Amount = {entity}.Amount,
-                CreatedBy = request.CreatedBy
+                CreatedBy = createdBy
             },
             ct);
 
@@ -1099,7 +1113,7 @@ public sealed class {Entity}CreationSaga : ISaga
                 {childEntity}Ids.Add({childEntity}Response.{ChildEntity}Id);
             }
 
-            // Step 3: Send notification
+            // Step 3: Send notification. The endpoint that starts the saga sets CreatedBy from the token.
             await _notificationService.Send{Entity}CreatedNotificationAsync(
                 {entity}Id.Value,
                 data.CreatedBy,

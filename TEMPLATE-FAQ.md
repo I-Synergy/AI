@@ -353,7 +353,8 @@ python .ai/scripts/upgrade-template.py --source /path/to/template --target /path
 # Skills only — copy new/updated skills without touching anything else
 python .ai/scripts/upgrade-template.py --source /path/to/template --target /path/to/YourProject --skills-only
 
-# Non-interactive — copies new files, skips changed files, applies no new hook, permission or setting (use in CI)
+# Non-interactive — adds new documentation and skills, skips changed files, and lists new workflows and scripts
+# without adding them (--allow-new-scripts adds them); applies no new hook, permission or setting (use in CI)
 python .ai/scripts/upgrade-template.py --source /path/to/template --target /path/to/YourProject --non-interactive
 ```
 

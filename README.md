@@ -94,8 +94,8 @@ name is the skill name (`/<skill-name>` invokes it explicitly).
 |-------|---------|
 | **code-reviewer** | SOLID/CQRS/architecture review with ISO/IEC 25010 finding attribution |
 | **pre-commit-review** | Review uncommitted or unpushed changes for likely pull request comments — two-sided contracts, cancellation and cleanup, side effects, tests, claims |
-| **red-team-code-audit** | Say "hack": attacks your own code, skills and AI config, and reports each vulnerability with severity, proof and fix |
-| **unit-tester** | MSTest + Moq unit tests, Reqnroll BDD scenarios, per-slice test plans |
+| **red-team-code-audit** | Say "hack": runs the test library in `library/` first (47 weakness classes: scaffold security tests, attack test templates, AI setup scan, known vulnerable packages, manual checks), then attacks your own code, skills and AI config; the report has a coverage matrix with one result per catalogue ID, and each vulnerability gets severity, proof and fix |
+| **unit-tester** | MSTest unit tests, Reqnroll BDD scenarios, per-slice test plans |
 | **playwright-tester** | Playwright E2E, accessibility and visual regression tests |
 | **performance-engineer** | Profiling, query and caching optimisation, response times |
 | **vscode-csharp-sidecar-benchmark** | Parity-checked latency and memory comparison of a VS Code extension's TypeScript path against its .NET sidecar — allocation, retention, process RSS |
@@ -259,8 +259,9 @@ See `.ai/reference/tokens.md` for complete definitions.
 - offers optional projects: an Aspire AppHost (`apphost`), a MAUI head for Windows, Android and Apple (`maui`), a plain-Razor web head (`web`) and a SQLite device store (`sqlite-device`);
 - regenerates its Kiota client from the API's OpenAPI document on every Debug build of `Service.Api`;
 - ships one sample entity (`Item` by default) with handlers, endpoints, client code and tests, so it builds before you write any code;
-- starts safely by default: the AppHost declares no external endpoints, no authentication scheme is registered, and `EnsureSecureStartup()` refuses to start outside Development unless a default authorization policy or `Security:AllowAnonymous=true` is set;
-- rate limits every route through one named, per-caller policy (`RateLimits.Api`: 1000 requests per minute, `429` with `Retry-After`), and the web head has no limiter;
+- ships security tests (`tests/{ApplicationName}.Service.Tests/Security/`, category `Security`): a probe of more than 240 bot and scanner paths from `Security/ScannerPaths.txt` in Development and Production, rate-limit path variants, malformed bodies, undefined enum values, anonymous access to every endpoint, mass assignment and cross-origin access;
+- starts safely by default: the AppHost declares no external endpoints, no authentication scheme is registered, and `EnsureSecureStartup()` refuses to start outside Development unless `AllowedHosts` lists the real host names, and a default authorization policy with a usable scheme or `Security:AllowAnonymous=true` is set;
+- rate limits every route through one named, per-caller policy (`RateLimits.Api`: 1000 requests per minute, `429` with `Retry-After`), and limits the pages of the web head per client address (`RateLimits.Web`: 300 per minute);
 - serves the OpenAPI document and applies migrations at startup in Development only; elsewhere a deployment step runs a migration bundle under a schema-owner identity, and the API connects with a data-only role;
 - returns lists one page at a time, bounded by `PagingLimits` (default 20, maximum 100), and answers callers only with `DomainRefusalException` messages.
 
@@ -362,7 +363,7 @@ The rules are the same for both tools. The shared data lives in `.ai/reference/t
 - **Pinned Copilot key** (`vscode.pinnedSettings`): the template value replaces the project's. The project's comment on that line is kept, so the comment can describe an old value.
 - **Any other conflicting scalar or array:** the project's value is kept and reported as a conflict.
 - **`tasks.json`:** tasks merge by `label`. A missing label is appended; an existing label is kept unchanged. `version` is added only when absent.
-- **`.claude/settings.json`:** the legacy hook commands listed in `claude.legacyHookCommands` are removed, and template hook groups are added unless their command is already present. Every other project hook is kept. `permissions.allow`, `permissions.deny` and `permissions.additionalDirectories` are unioned, keeping the project's order. Other top-level keys (such as `plansDirectory`) are added when missing; the project's value wins on a conflict.
+- **`.claude/settings.json`:** the legacy hook commands listed in `claude.legacyHookCommands` are removed, and template hook groups are added unless their command is already present. Every other project hook is kept. `permissions.deny` and `permissions.ask` rules of the template are added, keeping the project's order. New `permissions.allow` and `permissions.additionalDirectories` entries are added only after you approve them. Other top-level keys (such as `plansDirectory`) are added when missing; the project's value wins on a conflict.
 - **Formatting and comments** are preserved. The merge edits the text and does not re-serialise the file.
 - **Invalid JSON** in the project file (including duplicate keys, which VS Code tolerates but the merge does not) makes the merge write nothing and report the error.
 - **Idempotent:** a second run changes nothing.
@@ -391,7 +392,7 @@ The hook logic lives in `.ai/scripts/hooks/` and runs through `py.sh`, which use
 
 **Stop hook opt-out.** Building runs the repository's own code (MSBuild targets, analyzers, source generators). On an untrusted checkout, set `AI_SKIP_STOP_BUILD=1` in the environment that starts Claude Code: the hook then exits 0 without building and says so on stderr. Leave it unset for checkouts you trust.
 
-**Permissions.** `.claude/settings.json` carries a `deny` list (`rm -rf`, `git push --force` and `-f`, `gh repo delete`, `gh release delete`, reading `.env` files and `*.pfx` or `*.p8` keys) and an `ask` list. The `ask` list prompts before edits to the settings, the hook scripts, the agents and the workflows, and before `git push`, `git reset --hard`, `git clean`, `gh release`, `gh workflow run`, `dotnet ef database update` or `drop`, `dotnet nuget push`, `npm publish`, `curl`, `wget` and `Invoke-WebRequest`.
+**Permissions.** `.claude/settings.json` carries a `deny` list (`rm -rf` and its spellings, `Remove-Item` with `-Recurse` and `-Force`, `git push --force` and `-f`, `gh repo delete`, `gh release delete`, and reading `.env` files and key files such as `*.pfx`, `*.p8`, `*.pem` and `*.key` in any folder) and an `ask` list. Every command rule exists for the Bash and for the PowerShell tool, because a rule for one does not cover the other. The `ask` list prompts before edits to the settings, the hook scripts, the agents and the workflows, and before `git push`, `git reset --hard`, `git clean`, `gh release`, `gh workflow run`, `dotnet ef database update` or `drop`, `dotnet nuget push`, `npm publish`, `curl`, `wget`, `Invoke-WebRequest`, `Invoke-RestMethod` and a recursive `Remove-Item`. The rules match the text of a command, so they stop mistakes and not a determined attacker.
 
 #### GitHub Copilot
 
@@ -583,9 +584,17 @@ Edit `.ai/session-context.md` to establish your project's initial state.
     │   │   ├── SKILL.md
     │   │   ├── references/          # question-bank.md, output-templates.md, prototype-guide.md
     │   │   └── assets/prototype-scaffold/  # HTML/CSS/JS clickable prototype scaffold
-    │   └── design-interrogation/
-    │       ├── SKILL.md             # Extended to consume product-discovery output
-    │       └── references/product-specification-template.md
+    │   ├── design-interrogation/
+    │   │   ├── SKILL.md             # Extended to consume product-discovery output
+    │   │   └── references/product-specification-template.md
+    │   └── red-team-code-audit/
+    │       ├── SKILL.md             # Mandatory test library run first, then the attacker review; coverage matrix in the report
+    │       └── library/             # Test library (run by the audit, never fetched live)
+    │           ├── catalog.md       # One row per check (RT-NNN): what it proves, example attack, template or script, status
+    │           ├── sources.json     # External sources (name, version, date, licence) and the review date of the catalogue
+    │           ├── dotnet/          # Attack test templates (*.cs.txt) the audit fills in per application, with README.md
+    │           ├── paths/           # scanner-paths.txt (canonical list) and README.md (format rules)
+    │           └── scripts/         # ai-setup-scan.py (AI config checks), dependency-audit.py (known vulnerable packages), refresh-sources.py (review date; manual refresh with reviewed diff)
     ├── checklists/
     │   └── pre-submission.md        # Quality gate — run before completing any task
     ├── project/                     # CUSTOMIZE THESE FOR YOUR PROJECT
@@ -760,7 +769,7 @@ CI installs the hash-pinned `requirements-dev.lock` (with `--require-hashes --on
 | `test_hooks.py` | pytest only: unit tests for the shared hook scripts in `.ai/scripts/hooks/` and the rules generator, run against temporary directories |
 | `test_jsonc_merge.py` | pytest only: unit tests for `jsonc_merge.py` (comment and format preservation, invalid input, edits) and the `.vscode` and `.claude/settings.json` merges |
 | `test_sync_platforms.py` | pytest only: prompt-adapter behaviour of `sync-platforms.py` (linked only while `.ai/prompts/` has files; legacy otherwise), in temporary directories |
-| `validate-upgrade-script.py` | Upgrade script classification and integration (15 tests), including that a project which installs extra agents keeps an identical `orchestrator.md`, and that `.vscode/settings.json` and `tasks.json` are merged rather than template-owned — pytest only |
+| `validate-upgrade-script.py` | Upgrade script classification and integration (30 tests), including the approval of new files that can run, byte-exact copies, that a project which installs extra agents keeps an identical `orchestrator.md`, and that `.vscode/settings.json` and `tasks.json` are merged rather than template-owned — pytest only |
 
 ## Usage Examples
 
@@ -817,7 +826,7 @@ Claude will:
                          # The repository's own scripts and validators are never run.
 ```
 
-The script takes `--source` (the template repository, a path or an `https://` or `git@` URL) and `--target` (the project). `--ref <tag|branch|commit>` pins the template to one revision: it is fetched shallow and the resolved commit is printed. Each changed or new item is approved on its own. `--non-interactive` copies new files, skips changed ones, applies no new hook, permission or setting, and does not create a missing `.claude/settings.json`: a missing settings file is created only after you approve it.
+The script takes `--source` (the template repository, a path or an `https://` or `git@` URL) and `--target` (the project). `--ref <tag|branch|commit>` pins the template to one revision: it is fetched shallow. The resolved commit is always printed. Each changed file is approved on its own. New files that can run (workflows, scripts, tests) and new skills and agents are listed per group and added after you approve the group. `--non-interactive` adds new documentation, skills and agents, lists new files that can run without adding them (`--allow-new-scripts` adds them), skips changed files, applies no new hook, permission or setting, and does not create a missing `.claude/settings.json`: a missing settings file is created only after you approve it.
 
 The upgrade refuses `http://` sources. Its own script, `upgrade-template.py`, is a changed file too: the full diff is shown and the script is replaced only after you accept it (never in `--dry-run` or `--non-interactive` mode).
 
@@ -863,7 +872,7 @@ Claude loads these files automatically based on your task type:
 | Solution Scaffold Templates | `.ai/reference/templates/solution/README.md`, `.ai/scripts/scaffold-solution.py` |
 | Gap Validation | `.ai/skills/gap-review/SKILL.md` |
 | Pre-Commit Review | `.ai/skills/pre-commit-review/SKILL.md`, `.ai/skills/code-reviewer/SKILL.md` |
-| Red Team Audit | `.ai/skills/red-team-code-audit/SKILL.md` |
+| Red Team Audit | `.ai/skills/red-team-code-audit/SKILL.md`, `.ai/skills/red-team-code-audit/library/catalog.md` |
 | Existing-Repo Review | `.ai/skills/review-solution/SKILL.md`, `.ai/reference/critical-rules.md`, `.ai/reference/quality-model.md` |
 | Domain Modeling | `.ai/skills/ubiquitous-language/SKILL.md`, `.ai/skills/usecase-specification/SKILL.md`, `.ai/skills/user-story/SKILL.md`, `.ai/reference/traceability.md` |
 | Skill Creation | `.ai/skills/skill-creator/SKILL.md` |
@@ -903,7 +912,7 @@ Every session (Claude Code and GitHub Copilot):
 - **Database:** PostgreSQL, SQL Server
 - **CQRS:** I-Synergy.Framework.CQRS (NOT MediatR)
 - **Mapping:** Manual (`new T(...)` / LINQ `.Select`) — no mapping library
-- **Testing:** MSTest + Moq + Reqnroll (NOT xUnit, NOT NUnit)
+- **Testing:** MSTest + Reqnroll (NOT xUnit, NOT NUnit)
 - **API:** ASP.NET Core Minimal APIs + `Microsoft.AspNetCore.OpenApi` + Kiota client generation
 - **UI:** Blazor, MAUI
 - **Validation:** Data Annotations (NOT FluentValidation)

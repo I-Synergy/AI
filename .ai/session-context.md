@@ -285,11 +285,11 @@ Copy {Domain}.{Entity} structure exactly - proven and working in production.
 
 **For the next session (Claude Code or GitHub Copilot) to read:**
 
-1. **Current Focus:** Issue #53 is fixed on the working tree (orchestrator.md no longer pins an agent inventory; validate-adapters TEST 9 and validate-upgrade-script TEST 13 guard it). Next: review and commit it.
+1. **Current Focus:** The template was audited with its own red team skill and every finding is fixed on `feat/pre-commit-review`. See `.ai/completed/template-audit-fixes.md`. Next: merge the pull request.
 2. **Blockers:** None.
-3. **Recent Decisions:** The agent inventory belongs to the project, not to a template-owned file, so `agents:` is omitted rather than generated.
-4. **Patterns Changed:** None.
-5. **Written By:** GitHub Copilot on 2026-11-19
+3. **Recent Decisions:** Generated hosts refuse to start outside Development without real `AllowedHosts`; forwarded headers are read only from configured proxies; the web head has its own rate limit; the upgrade script asks before it adds anything runnable; the red team catalogue has 47 classes.
+4. **Patterns Changed:** Critical rule 23 (startup guard, pipeline order, rate limiting).
+5. **Written By:** Claude Code on 2026-12-22
 
 **Example:**
 

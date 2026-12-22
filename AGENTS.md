@@ -152,7 +152,7 @@ Every route must declare every status code it can return: `.Produces<T>(201)` fo
 - Register document transformer (servers URL) AND schema transformer (type mapping) in `AddOpenApi()`
 - Every API needs a Kiota-generated client project (`{ApplicationName}.Clients`) — never use raw HttpClient (rule 17)
 - POST/PUT routes: `.WithValidation<T>()` + Data Annotations on request models
-- Rate limiting: one named policy (`RateLimits.Api`) attached to every route group with `RequireRateLimiting`, partitioned per caller (authenticated subject, otherwise client IP with IPv6 at /64). A rejected request is 429 with `Retry-After`. `UseHttpsRedirection`. The web head has no limiter (rule 23)
+- Rate limiting: one named policy (`RateLimits.Api`) attached to every route group with `RequireRateLimiting`, partitioned per caller (authenticated subject, otherwise client IP with IPv6 at /64). A rejected request is 429 with `Retry-After`. `UseHttpsRedirection`. The web head has its own policy, `RateLimits.Web` (rule 23)
 - Startup guard: outside Development the API and the web head refuse to start unless a default authorization policy (`AuthorizationOptions.FallbackPolicy`) is configured or `Security:AllowAnonymous` is `true`. No authentication scheme is scaffolded. Pipeline order: `UseAuthentication`, `UseRateLimiter`, `UseAuthorization`
 - Exposure and migrations: no external endpoints in the AppHost; the OpenAPI document is mapped in Development only; migrations run at startup in Development only, and elsewhere a bundle runs in a deployment step under a schema-owner identity while the API connects with a data-only role (rule 23)
 - Lists are paged, with `pageSize` capped at `PagingLimits.MaxPageSize` (100) on the server (rule 23)

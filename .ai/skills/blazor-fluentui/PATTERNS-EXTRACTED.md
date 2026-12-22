@@ -518,9 +518,13 @@ window.getLocalStorage = (key) => {
 [Authorize]
 public class NotificationHub : Hub
 {
+    // Every signed-in client can call this: bound the text and take the sender from the connection
     public async Task SendNotification(string message)
     {
-        await Clients.All.SendAsync("ReceiveNotification", message);
+        if (string.IsNullOrWhiteSpace(message) || message.Length > 500)
+            throw new HubException("Message must be 1 to 500 characters.");
+
+        await Clients.All.SendAsync("ReceiveNotification", Context.User?.Identity?.Name ?? "Unknown", message);
     }
 }
 
@@ -542,7 +546,7 @@ app.MapHub<NotificationHub>("/notificationhub");
             .WithUrl(Navigation.ToAbsoluteUri("/notificationhub"))
             .Build();
 
-        hubConnection.On<string>("ReceiveNotification", (message) =>
+        hubConnection.On<string, string>("ReceiveNotification", (sender, message) =>
         {
             // Handle notification
             StateHasChanged();
