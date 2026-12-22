@@ -105,7 +105,7 @@ These are non-negotiable. Violating any of them causes bugs.
 Never pass model objects to commands. Extract each property individually.
 ```csharp
 // CORRECT
-public sealed record Create{ChildEntity}Command(Guid {Entity}Id, string Description, decimal Amount) : ICommand<Create{ChildEntity}Response>;
+public sealed record Create{ChildEntity}Command(Guid {Entity}Id, Guid OwnerId, string Description, decimal Amount) : ICommand<Create{ChildEntity}Response>;
 // WRONG
 public sealed record Create{ChildEntity}Command({ChildEntity} {childEntity}) : ICommand<Create{ChildEntity}Response>;
 ```
@@ -113,9 +113,10 @@ public sealed record Create{ChildEntity}Command({ChildEntity} {childEntity}) : I
 ### 2. Data Access: EF Core Primitives Directly on DataContext
 No repositories. No extension methods (AddItemAsync, GetItemByIdAsync). Use DbSet properties directly.
 - Create: `dataContext.{Entities}.Add(entity)` + `SaveChangesAsync`
-- Read: `dataContext.{Entities}.FirstOrDefaultAsync(e => e.{Entity}Id == id, ct)`
+- Read: `dataContext.{Entities}.FirstOrDefaultAsync(e => e.{Entity}Id == query.{Entity}Id && e.OwnerId == query.OwnerId, ct)`
 - Update: mutate tracked entity properties + `SaveChangesAsync` (no `.Update()` call needed)
 - Delete: `FirstOrDefaultAsync` → null check → `Remove(entity)` → `SaveChangesAsync` → check rows affected
+- Owned data: every command and query carries `Guid OwnerId`, set by the endpoint from the validated token, and every lookup filters on it. A foreign row answers as a missing row (404). Full pattern: `.ai/patterns/cqrs-patterns.md`, Owner Scoping
 
 ### 3. Async: Always Include CancellationToken
 Every async handler method must accept and pass through `CancellationToken cancellationToken = default`.
@@ -151,7 +152,7 @@ EF Core converts enums automatically. Always use the enum type on entity propert
 Every solution needs `{ApplicationName}.Common` and `{ApplicationName}.Resources`; Common references Resources. All enums and shared types go in Common (`Enumerations/`, `Constants/`). Entities and Models must never reference each other — if both need a type, extract it to Common. Full rule: `.ai/reference/critical-rules.md` rule 13.
 
 ### 10. API Endpoints: Always Explicit Produces Metadata
-Every route must declare every status code it can return: `.Produces<T>(201)` for success, `.ProducesValidationProblem()` for validation, `.Produces(404)` for not-found, `.Produces(401)` only on routes that require authentication (the scaffold routes declare no authorization of their own; see rule 11), and `.Produces(429)` on rate-limited routes.
+Every route must declare every status code it can return: `.Produces<T>(201)` for success, `.ProducesValidationProblem()` for validation, `.Produces(404)` for not-found, `.Produces(401)` on routes that require authentication (a route group over owned data calls `RequireAuthorization()`; the scaffold's sample routes hold no owned data and declare none, see rule 11), and `.Produces(429)` on rate-limited routes.
 
 ### 11. API: OpenAPI Transformers + Kiota Clients + Validation + Rate Limiting
 - Register document transformer (servers URL) AND schema transformer (type mapping) in `AddOpenApi()`

@@ -10,6 +10,7 @@ These are non-negotiable patterns that cause bugs if violated.
 // CORRECT - Individual parameters
 public sealed record Create{ChildEntity}Command(
     Guid {Entity}Id,
+    Guid OwnerId, // from the validated token, never from the request
     string Description,
     decimal Amount
 ) : ICommand<Create{ChildEntity}Response>;
@@ -24,9 +25,9 @@ public sealed record Create{ChildEntity}Command(
 
 ```csharp
 // CORRECT - Extract properties from model
-app.MapPost("/{childEntities}", async ({ChildEntity} model, ICommandHandler handler) =>
+app.MapPost("/{childEntities}", async ({ChildEntity} model, ClaimsPrincipal user, ICommandHandler handler) =>
 {
-    var command = new Create{ChildEntity}Command(model.{Entity}Id, model.Description, model.Amount);
+    var command = new Create{ChildEntity}Command(model.{Entity}Id, CallerOwnerId(user), model.Description, model.Amount);
     return await handler.HandleAsync(command);
 });
 
@@ -38,10 +39,12 @@ var command = new Create{ChildEntity}Command(model);
 
 ```csharp
 // CORRECT
-var entity = await dataContext.{ChildEntities}.FirstOrDefaultAsync(e => e.{ChildEntity}Id == command.{ChildEntity}Id, cancellationToken);
+var entity = await dataContext.{ChildEntities}.FirstOrDefaultAsync(
+    e => e.{ChildEntity}Id == command.{ChildEntity}Id && e.OwnerId == command.OwnerId,
+    cancellationToken);
 
 if (entity is null)
-    throw new InvalidOperationException($"{ChildEntity} {command.{ChildEntity}Id} not found");
+    throw new ResourceNotFoundException("{ChildEntity} not found."); // also the answer for a row of another owner
 
 dataContext.{ChildEntities}.Remove(entity);
 var rowsAffected = await dataContext.SaveChangesAsync(cancellationToken);
@@ -60,41 +63,50 @@ For optional filters, always use named parameters to avoid ambiguity.
 
 ```csharp
 // CORRECT - Named parameters prevent ambiguity
-var query = new GetDepositsTotalAmountQuery({ChildEntity}Id: id);
-var query = new GetDepositsTotalAmountQuery({Entity}Id: id);
+var query = new GetDepositsTotalAmountQuery(OwnerId: ownerId, {ChildEntity}Id: id);
+var query = new GetDepositsTotalAmountQuery(OwnerId: ownerId, {Entity}Id: id);
 
 // WRONG - Positional parameters are ambiguous
-var query = new GetDepositsTotalAmountQuery(id, true);
+var query = new GetDepositsTotalAmountQuery(ownerId, id, true);
 ```
 
 ## 4. Data Access: Use EF Core Primitives on DataContext
 
 **NO explicit Repository interfaces. NO extension methods like AddItemAsync/GetItemByIdAsync.** Use EF Core directly. Handlers depend on `IDataContext` (`{ApplicationName}.Data/Abstractions/`), which exposes the same named DbSet properties.
 
+**Every lookup of owned data filters on the caller's owner.** The command or query carries `Guid OwnerId`, which the endpoint sets from the validated token. A row of another owner answers as a missing row. Full pattern: `.ai/patterns/cqrs-patterns.md`, Owner Scoping.
+
 ```csharp
 // CORRECT — Use named DbSet properties from DataContext for all operations
 // Create
-var entity = new Entities.{Entity} { {Entity}Id = Guid.NewGuid(), ... };
+var entity = new Entities.{Entity} { {Entity}Id = Guid.NewGuid(), OwnerId = command.OwnerId, ... };
 dataContext.{Entities}.Add(entity);
 await dataContext.SaveChangesAsync(cancellationToken);
 
 // Read single
-var entity = await dataContext.{Entities}.FirstOrDefaultAsync(e => e.{Entity}Id == id, cancellationToken);
+var entity = await dataContext.{Entities}.FirstOrDefaultAsync(
+    e => e.{Entity}Id == query.{Entity}Id && e.OwnerId == query.OwnerId,
+    cancellationToken);
 var model = /* map entity to {Entity} model */;
 
 // Read list
 var models = await dataContext.{Entities}
+    .Where(b => b.OwnerId == query.OwnerId)
     .OrderBy(b => b.Description)
     .Select(b => /* map b to {Entity} model */)
     .ToListAsync(cancellationToken);
 
 // Update — no .Update() call needed; change tracker detects property mutations on tracked entities
-var entity = await dataContext.{Entities}.FirstOrDefaultAsync(e => e.{Entity}Id == command.{Entity}Id, cancellationToken);
+var entity = await dataContext.{Entities}.FirstOrDefaultAsync(
+    e => e.{Entity}Id == command.{Entity}Id && e.OwnerId == command.OwnerId,
+    cancellationToken);
 entity.Description = command.Description;
 await dataContext.SaveChangesAsync(cancellationToken);
 
 // Delete
-var entity = await dataContext.{Entities}.FirstOrDefaultAsync(e => e.{Entity}Id == command.{Entity}Id, cancellationToken);
+var entity = await dataContext.{Entities}.FirstOrDefaultAsync(
+    e => e.{Entity}Id == command.{Entity}Id && e.OwnerId == command.OwnerId,
+    cancellationToken);
 dataContext.{Entities}.Remove(entity);
 await dataContext.SaveChangesAsync(cancellationToken);
 
@@ -114,7 +126,9 @@ public async Task<Get{Entity}ByIdResponse> HandleAsync(
     Get{Entity}ByIdQuery query,
     CancellationToken cancellationToken = default)
 {
-    var entity = await dataContext.{Entities}.FirstOrDefaultAsync(e => e.{Entity}Id == query.{Entity}Id, cancellationToken);
+    var entity = await dataContext.{Entities}.FirstOrDefaultAsync(
+        e => e.{Entity}Id == query.{Entity}Id && e.OwnerId == query.OwnerId,
+        cancellationToken);
     var {entity} = /* map entity to {Entity} model */;
     return new Get{Entity}ByIdResponse({entity});
 }
@@ -142,7 +156,9 @@ Always convert to Models before returning from handlers. Responses wrap Models.
 // CORRECT - Response wraps Model
 public async Task<Get{Entity}ByIdResponse> HandleAsync(...)
 {
-    var entity = await dataContext.{Entities}.FirstOrDefaultAsync(e => e.{Entity}Id == query.{Entity}Id, ct);
+    var entity = await dataContext.{Entities}.FirstOrDefaultAsync(
+        e => e.{Entity}Id == query.{Entity}Id && e.OwnerId == query.OwnerId,
+        ct);
     var {entity} = /* map entity to {Entity} model */;
     return new Get{Entity}ByIdResponse({entity});
 }
@@ -356,7 +372,7 @@ All agents are defined in `.ai/agents/` and hard-linked to `.claude/agents/` for
 
 Every API endpoint route MUST explicitly declare every status code it can return, via `.Produces<T>()`, `.Produces(statusCode)` or `.ProducesValidationProblem()`. Never rely on inference: OpenAPI and the generated client need the metadata.
 
-The scaffold's routes declare no authorization of their own; the host's default authorization policy applies, and outside Development the host refuses to start without one (rule 23). A route that needs its own policy declares `.Produces(StatusCodes.Status401Unauthorized)`. Every route in the rate-limited group also declares `429`.
+A route group over owned data calls `RequireAuthorization()`, and each of its routes declares `.Produces(StatusCodes.Status401Unauthorized)` (`.ai/reference/templates/endpoint.cs.txt`). The scaffold's sample routes hold no owned data and declare no authorization of their own; the host's default authorization policy applies to them, and outside Development the host refuses to start without one (rule 23). Every route in the rate-limited group also declares `429`.
 
 ```csharp
 // CORRECT — the rendered Items endpoints (anonymous, rate limited)

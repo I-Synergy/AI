@@ -156,7 +156,7 @@ Mandatory for all environments. Aspire handles TLS at the infrastructure level, 
 
 ## Authorization
 
-The scaffold registers no authentication scheme and routes declare no authorization of their own. A deployment adds a scheme and sets the default policy:
+The scaffold registers no authentication scheme, and its sample routes hold no owned data and declare no authorization of their own. A route group over owned data calls `RequireAuthorization()`. A deployment adds a scheme and sets the default policy:
 
 ```csharp
 builder.Services.AddAuthorization(options =>
