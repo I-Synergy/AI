@@ -374,7 +374,7 @@ The template's own `.vscode/settings.json` also holds settings for working on th
 
 `AGENTS.md` at the project root holds the orchestration instructions. Claude Code v2.1.277 or later loads it directly, unless a `CLAUDE.md` or `CLAUDE.local.md` exists in the project or a folder above it. Skills and agents are discovered through tool-scoped adapters (`.claude/`, `.github/`, `.agents/`).
 
-Its **Working Agreement** section holds the rules every project shares: language, local first, and no push without the user's word. Change those rules in the template, not per project. A project's own instructions hold only its exceptions.
+Its **Working Agreement** section holds the rules every project shares: language, local first, no push without the user's word, and no work directly on `main`. Change those rules in the template, not per project. A project's own instructions hold only its exceptions.
 
 #### Claude Code
 

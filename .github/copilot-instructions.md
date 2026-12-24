@@ -28,6 +28,7 @@ These rules apply in every project. Only the user, or an exception written in th
 - **Language:** Write code, code comments, documentation, commit messages, pull requests and project instructions in English, even when the conversation is in another language. Chat replies follow the language the user writes in.
 - **Local first:** Create and edit files locally, and only then push them to GitHub. Never create or edit files directly on GitHub.
 - **Pushing:** Never push to GitHub automatically. Push only when the user says so.
+- **Branches:** Never work directly on `main`, in any repository. Changes reach `main` only through a pull request.
 
 ## Task Execution Protocol
 
