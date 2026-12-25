@@ -67,8 +67,10 @@ and `.ai/instructions/` source — `.claude/` and `.github/` for Claude Code and
 `.ai/instructions/`, with `applyTo` mapped to `paths:`). Adapter paths are gitignored, so
 they are local: Claude Code recreates them on session start, the **Link .ai into the paths
 tools read** VS Code task (`.vscode/tasks.json`) runs this command on demand, and you can
-re-run it at any time. A real directory holding files at an adapter path is reported as
-`CONFLICT` and left alone, because that would be a second copy.
+re-run it at any time. A skills or agents path that holds your own files gets one link per
+item next to them; those files are never changed. A real directory holding files at any
+other adapter path is reported as `CONFLICT` and left alone, because that would be a second
+copy.
 
 `.github/copilot-instructions.md` is generated from `AGENTS.md`. After editing `AGENTS.md`, regenerate it with:
 

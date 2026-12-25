@@ -285,11 +285,11 @@ Copy {Domain}.{Entity} structure exactly - proven and working in production.
 
 **For the next session (Claude Code or GitHub Copilot) to read:**
 
-1. **Current Focus:** The template was audited with its own red team skill and every finding is fixed on `feat/pre-commit-review`. See `.ai/completed/template-audit-fixes.md`. Next: merge the pull request.
+1. **Current Focus:** `sync-platforms.py` links skills and agents per item next to a project's own files (`claude/project-thread-f4dhpp`). See `.ai/completed/sync-platforms-own-client-items.md`. Next: merge the pull request.
 2. **Blockers:** None.
 3. **Recent Decisions:** Generated hosts refuse to start outside Development without real `AllowedHosts`; forwarded headers are read only from configured proxies; the web head has its own rate limit; the upgrade script asks before it adds anything runnable; the red team catalogue has 47 classes.
 4. **Patterns Changed:** Critical rule 23 (startup guard, pipeline order, rate limiting).
-5. **Written By:** Claude Code on 2026-12-22
+5. **Written By:** Claude Code on 2026-12-25
 
 **Example:**
 

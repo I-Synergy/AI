@@ -336,6 +336,8 @@ The prompt adapters are conditional. The template ships no `.ai/prompts/` (promp
 
 `.claude/instructions` is retired for good (Claude Code never read it). The script removes the retired adapters when they are links or empty directories. Real content found at a retired path is reported as `CONFLICT` and left in place.
 
+**Your own skills and agents.** A project may keep its own committed skills or agents in a client folder, for example `.claude/skills/my-skill/`. When a skills or agents adapter path is a real folder holding files, the script links each `.ai/` item into it instead of linking the folder. Your files are never moved, overwritten or removed, an item of yours wins over an `.ai/` item with the same name (only that item is reported as `CONFLICT`), and only the script's own links are removed. The script does not edit `.gitignore`: a line such as `.claude/skills/` also hides your own new files, so replace it with one line per linked item (the AI Workspace Manager extension does this for you). On Windows without the symlink privilege an agent file is hardlinked or copied, and recorded in `.ai/tmp/platform-links.json`.
+
 All adapter targets are in `.gitignore` — zero git bloat, and no second copy of any
 skill. Adapters are local, not committed. They are created on Claude Code session start,
 by the `SessionStart` hook; after an upgrade; or by running this command. VS Code has a
@@ -688,9 +690,10 @@ python .ai/scripts/sync-platforms.py --tools claude    # only the paths you use
 ```
 
 The script is idempotent, repairs broken links, and removes junctions left behind by
-unsupported platforms. If a real directory holding files appears at an adapter path it
-reports `CONFLICT` instead of deleting it — a copy of the canonical content is the one
-thing this layout does not allow.
+unsupported platforms. A skills or agents path that holds your own files gets one link
+per item. A real directory holding files at any other adapter path is reported as
+`CONFLICT` instead of being deleted — a copy of the canonical content is the one thing
+this layout does not allow.
 
 `sync-skills.py` remains as a deprecated alias for hooks created before the
 rename; new instructions should call `sync-platforms.py`.
@@ -770,7 +773,7 @@ CI installs the hash-pinned `requirements-dev.lock` (with `--require-hashes --on
 | `validate-scaffold.py` | Solution scaffold (suite 16): `scaffold-solution.py` and `.ai/reference/templates/solution/` rendered for four flag combinations; checks the project set, solution file, naming and CQRS template rules, central package management, that no shipped path or rendered file names a private reference project, and CLI error handling. `SCAFFOLD_BUILD_SMOKE=1` adds an opt-in restore, build and test |
 | `test_hooks.py` | pytest only: unit tests for the shared hook scripts in `.ai/scripts/hooks/` and the rules generator, run against temporary directories |
 | `test_jsonc_merge.py` | pytest only: unit tests for `jsonc_merge.py` (comment and format preservation, invalid input, edits) and the `.vscode` and `.claude/settings.json` merges |
-| `test_sync_platforms.py` | pytest only: prompt-adapter behaviour of `sync-platforms.py` (linked only while `.ai/prompts/` has files; legacy otherwise), in temporary directories |
+| `test_sync_platforms.py` | pytest only: prompt-adapter behaviour of `sync-platforms.py` (linked only while `.ai/prompts/` has files; legacy otherwise) and item links next to a project's own skills and agents, in temporary directories |
 | `validate-upgrade-script.py` | Upgrade script classification and integration (30 tests), including the approval of new files that can run, byte-exact copies, that a project which installs extra agents keeps an identical `orchestrator.md`, and that `.vscode/settings.json` and `tasks.json` are merged rather than template-owned — pytest only |
 
 ## Usage Examples
