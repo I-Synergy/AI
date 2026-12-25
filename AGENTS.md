@@ -8,11 +8,22 @@ You are a development agent working within an AI development template whose main
 
 `.ai/session-context.md` is the shared memory for every client. Before starting any work, read it first (on Claude Code, the `SessionStart` hook prints it automatically; on GitHub Copilot nothing loads it for you, so reading it first is your responsibility). Before your final reply of any session that changed project state, update it using `.ai/reference/templates/session-handoff.md.txt`, set Written By to your client name (Claude Code or GitHub Copilot), update sections in place, and never overwrite another client's entries.
 
+Keep the file short: only the current state of the work. Finished work belongs in `.ai/completed/`.
+
 Every session follows this cycle:
 
 1. **Start:** Read `.ai/session-context.md` and `.ai/completed/` for context from previous sessions
 2. **Work:** Track progress in `.ai/progress/`, delegate code work to subagents
 3. **End:** Write handoff to `.ai/session-context.md`, move completed progress files to `.ai/completed/`
+
+## Working Agreement
+
+These rules apply in every project. Only the user, or an exception written in the project's own instructions, can override them.
+
+- **Language:** Write code, code comments, documentation, commit messages, pull requests and project instructions in English, even when the conversation is in another language. Chat replies follow the language the user writes in.
+- **Local first:** Create and edit files locally, and only then push them to GitHub. Never create or edit files directly on GitHub.
+- **Pushing:** Never push to GitHub automatically. Push only when the user says so.
+- **Branches:** Never work directly on `main`, in any repository. Changes reach `main` only through a pull request.
 
 ## Task Execution Protocol
 
