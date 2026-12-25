@@ -482,8 +482,9 @@ The template's answer is **one copy, many links**:
   after an install or upgrade, from the **Link .ai into the paths tools read** VS Code task
   (run on demand, not on folder open), or manually. It repairs broken links and removes links
   belonging to unsupported tools.
-- If a real directory with files ever appears at an adapter path, the sync prints
-  `CONFLICT` and refuses to delete it — that would be the forbidden second copy.
+- A skills or agents path that holds your own files gets one link per item next to them.
+  A real directory with files at any other adapter path makes the sync print `CONFLICT`;
+  it is never deleted — that would be the forbidden second copy.
 
 If you see the same skill listed twice in VS Code, that is the Customizations editor
 showing the two adapter paths it scans. Editing `.ai/` changes both, and each tool
