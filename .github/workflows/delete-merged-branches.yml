@@ -1,0 +1,49 @@
+# Deletes the branches of Claude once their pull request is merged. Branches with another name stay.
+#
+# A branch goes only when its newest commit is the one that was merged, and no open pull request comes from or goes to it.
+# This workflow checks out and runs no code, and does nothing for pull requests from forks.
+name: Delete merged branches
+
+on:
+  pull_request:
+    types: [closed]
+
+permissions: {}
+
+concurrency:
+  group: delete-merged-branches
+  cancel-in-progress: false
+
+jobs:
+  delete:
+    name: Delete the merged branch
+    if: >-
+      github.event.pull_request.merged &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.head_ref, 'claude/')
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - name: Delete it unless it is still in use
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.head_ref }}
+          MERGED: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          repository="repos/$GITHUB_REPOSITORY"
+          current="$(gh api "$repository/git/matching-refs/heads/$BRANCH" | jq -r '.[] | select(.ref == "refs/heads/" + env.BRANCH) | .object.sha')"
+          if [ "$current" != "$MERGED" ]; then
+            echo "$BRANCH is gone already, or got a commit after the merge"
+            exit 0
+          fi
+          open="$(gh api --paginate "$repository/pulls?state=open&per_page=100" --jq '.[] | .head.ref, .base.ref')"
+          if grep -qxF -- "$BRANCH" <<< "$open"; then
+            echo "$BRANCH still belongs to an open pull request"
+            exit 0
+          fi
+          gh api --method DELETE "$repository/git/refs/heads/$BRANCH"
+          echo "deleted $BRANCH"
