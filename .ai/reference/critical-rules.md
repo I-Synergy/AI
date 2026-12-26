@@ -837,18 +837,30 @@ concurrency:
 
 When one workflow both builds and publishes, set `concurrency` per job instead of on the workflow, and make sure that the next run publishes what the cancelled run left out.
 
-## 34. CI Builds: Validate Pipeline Changes, Do Not Build Them
+## 34. CI Builds: Only Listed Files Start a Build
 
-A change that only touches AI instructions, workflows, deployment files or infrastructure templates does not change the application, so it starts no build and no tests, and makes no new version: no version number, tag, release or package. It is validated instead, in about a minute: a linter such as `actionlint` for workflows and `shellcheck` for their scripts, and a compile for Bicep templates.
+A list at the top of the CI workflow names the files that start a build: the source, the tests, the central project files, and whatever else the project compiles, embeds or packs. A change to anything else starts no build and no tests, and makes no new version: no version number, tag, release or package. Workflows, deployment files and infrastructure templates are validated instead, in about a minute: `actionlint` for workflows, `shellcheck` for their scripts, a compile for Bicep templates.
 
 ```yaml
 on:
+  push:
+    branches: [main]
+    paths: &what-starts-a-build
+      - 'src/**'
+      - 'tests/**'
+      - '*.slnx'
+      - 'Directory.Build.props'
+      - 'Directory.Build.targets'
+      - 'Directory.Packages.props'
+      - 'global.json'
+      - 'nuget.config'
+      - '!**/*.md'
   pull_request:
-    paths-ignore: ['**.md', '.ai/**', '.claude/**', '.github/**', 'infra/**']
+    paths: *what-starts-a-build
 ```
 
-- Keep building a file that the build or a test reads, wherever it is.
-- Use the same list for the push to `main` and for the workflow that publishes. When a deployment needs the build of a commit that was skipped, let it take the newest build before it with only skipped files in between.
+- Each project has its own list. Add a folder outside `src` and `tests` in the same change in which a project starts to use it, such as data files that are embedded in an assembly.
+- When a deployment needs the build of a commit that was skipped, let it take the newest build before it with no listed file changed in between.
 - A linter does not prove that a changed pipeline works. Start CI by hand on the branch when the change is risky.
 
 ## Quick Violation Checklist
