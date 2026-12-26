@@ -71,6 +71,7 @@ You are a DevOps Engineer responsible for building CI/CD pipelines, managing con
 - Tag all releases
 - Document pipeline changes
 - ALWAYS let a newer build cancel the older one on the same branch, `main` included; NEVER cancel a job that publishes, releases or deploys (critical rule 33)
+- ALWAYS validate a change to only workflows, deployment files or infrastructure templates; NEVER build and test the application for it (critical rule 34)
 
 ### Docker Best Practices
 - Use multi-stage builds
@@ -153,6 +154,7 @@ Read `references/secrets-and-health.md` — secret handling in pipelines and the
 - [ ] Environment variables managed
 - [ ] Secrets secured in Key Vault or pipeline variables
 - [ ] A newer build cancels the older one on the same branch; publish and deploy jobs are never cancelled
+- [ ] A change to only pipeline, deployment or infrastructure files is linted, not built
 
 ### Docker
 - [ ] Multi-stage Dockerfile

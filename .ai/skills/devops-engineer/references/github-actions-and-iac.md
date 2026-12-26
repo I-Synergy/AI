@@ -9,6 +9,8 @@ Pin every action to a full commit SHA with the version in a comment. A tag can b
 
 Let a newer run on the same branch cancel the one before it, `main` included, so that no minutes go to a commit that is already replaced. GitHub has no setting for this outside the workflow file. Never cancel a job that publishes, releases or deploys: give that job, or its workflow, its own group with `cancel-in-progress: false`.
 
+Leave AI instructions, workflows, deployment files and infrastructure templates out of the build with `paths-ignore`, and check them in a short workflow of their own: `actionlint` for workflows, `az bicep build` for templates. Keep building a file that the build or a test reads. A required status check never reports when `paths-ignore` skips its workflow; in that case decide inside the workflow what to skip.
+
 ```yaml
 # .github/workflows/build.yml
 name: Build and Test
@@ -16,8 +18,10 @@ name: Build and Test
 on:
   push:
     branches: [ main, develop ]
+    paths-ignore: ['**.md', '.ai/**', '.claude/**', '.github/**', 'infra/**']
   pull_request:
     branches: [ main ]
+    paths-ignore: ['**.md', '.ai/**', '.claude/**', '.github/**', 'infra/**']
 
 env:
   DOTNET_VERSION: '11.0.x'
