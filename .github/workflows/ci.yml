@@ -1,6 +1,6 @@
 # Release versioning on successful merge to main.
 #
-# On every push to `main` (i.e. a merged pull request) this workflow:
+# On every push to `main` (i.e. a merged pull request) that changes more than workflows, this workflow:
 #   1. derives a build number in the form YYYY.1MMdd.1HHmm (UTC),
 #   2. derives the version variables from it,
 #   3. generates release notes from the commits since the previous tag,
@@ -27,6 +27,8 @@ name: CI
 on:
   push:
     branches: [main]
+    # The workflows of this repository are not part of the template, so changing only those releases no new version.
+    paths-ignore: ['.github/workflows/**']
   workflow_dispatch:
     inputs:
       build_number:

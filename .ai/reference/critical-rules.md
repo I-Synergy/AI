@@ -839,7 +839,7 @@ When one workflow both builds and publishes, set `concurrency` per job instead o
 
 ## 34. CI Builds: Validate Pipeline Changes, Do Not Build Them
 
-A change that only touches AI instructions, workflows, deployment files or infrastructure templates does not change the application, so it starts no build and no tests. It is validated instead, in about a minute: a linter such as `actionlint` for workflows and `shellcheck` for their scripts, and a compile for Bicep templates.
+A change that only touches AI instructions, workflows, deployment files or infrastructure templates does not change the application, so it starts no build and no tests, and makes no new version: no version number, tag, release or package. It is validated instead, in about a minute: a linter such as `actionlint` for workflows and `shellcheck` for their scripts, and a compile for Bicep templates.
 
 ```yaml
 on:
@@ -848,7 +848,7 @@ on:
 ```
 
 - Keep building a file that the build or a test reads, wherever it is.
-- Use the same list for the push to `main`. When a deployment needs the build of a commit that was skipped, let it take the newest build before it with only skipped files in between.
+- Use the same list for the push to `main` and for the workflow that publishes. When a deployment needs the build of a commit that was skipped, let it take the newest build before it with only skipped files in between.
 - A linter does not prove that a changed pipeline works. Start CI by hand on the branch when the change is risky.
 
 ## Quick Violation Checklist

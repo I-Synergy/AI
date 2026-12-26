@@ -950,7 +950,7 @@ Every session (Claude Code and GitHub Copilot):
 
 ## Release Versioning
 
-A successful merge to `main` triggers `.github/workflows/ci.yml`, which versions the repository by release tag.
+A successful merge to `main` that changes more than workflows triggers `.github/workflows/ci.yml`, which versions the repository by release tag.
 
 **Build number:** `YYYY.1MMdd.1HHmm` in UTC, e.g. `2026.11028.11435`. The `1` prefix keeps every component non-zero and preserves leading zeros.
 
